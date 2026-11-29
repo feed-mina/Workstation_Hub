@@ -68,6 +68,7 @@ namespace MinaDesk {
                 youtubeConnected=!String.IsNullOrEmpty(config.OAuthTokensProtected),
                 rooms=config.Rooms.Select(r=>new {
                     id=r.Id,name=r.Name,vacuum=ha.View(r.Vacuum),speaker=ha.View(r.Speaker),window=ha.View(r.Window),dryer=ha.View(r.Dryer),camera=ha.View(r.Camera),
+                    lamp=ha.LampView(r.Lamp),ac=ha.ClimateView(r.Climate),cameraPreview=!String.IsNullOrEmpty(r.Camera),
                     start=ha.Can(r.Vacuum,8192),pause=ha.Can(r.Vacuum,4),home=ha.Can(r.Vacuum,16),roomClean=ha.ScriptReady(r.CleanScript),
                     classic=ha.Can(r.Speaker,512)&&ha.Services.Contains("music_assistant.play_media")&&!String.IsNullOrEmpty(r.Classic),
                     pop=ha.Can(r.Speaker,512)&&ha.Services.Contains("music_assistant.play_media")&&!String.IsNullOrEmpty(r.Pop),stopMusic=ha.Can(r.Speaker,4096)
@@ -95,10 +96,39 @@ namespace MinaDesk {
             owner.BeginInvoke(new Action(()=>Configure(owner)));
         }
         internal async Task<string> Execute(Form owner,string action,string roomId,string id) {
+            if(action=="camera-shot")return await TakeRoomPicture((DeskWindow)owner,roomId,id);
             if(configuring || executing)throw new InvalidOperationException("현재 요청을 마친 뒤 다시 눌러 주세요.");
             executing=true;changed();
             try { return await ExecuteOne(owner,action,roomId,id); }
             finally { executing=false;if(!disposed) { changed();OpenPendingSettings(); } }
+        }
+        async Task<string> TakeRoomPicture(DeskWindow owner,string roomId,string requestId) {
+            string image=null,failure=null;
+            bool started=false;
+            try {
+                if(configuring || executing)throw new InvalidOperationException("현재 요청을 마친 뒤 다시 눌러 주세요.");
+                var room=config.Rooms.FirstOrDefault(r=>r.Id==roomId);
+                if(room==null)throw new InvalidOperationException("선택한 방의 CCTV 연결을 확인하세요.");
+                executing=true;started=true;changed();
+                using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)) {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                    // Keep base64 and its message envelope within the WebView serializer limit.
+                    byte[] photo=await ha.Camera(config,room.Camera,timeout.Token,1400*1024);
+                    string format=photo.Length>3 && photo[0]==0xff && photo[1]==0xd8 && photo[2]==0xff?"jpeg":
+                        photo.Length>8 && photo.Take(8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})?"png":null;
+                    if(format==null)throw new IOException("CCTV가 JPEG 또는 PNG 사진을 반환하지 않았습니다.");
+                    image="data:image/"+format+";base64,"+Convert.ToBase64String(photo);
+                }
+            } catch(OperationCanceledException) { failure="CCTV 응답이 늦습니다. 연결을 확인해 주세요."; }
+            catch(Exception ex) { failure=ex is System.Net.Http.HttpRequestException?"CCTV에서 사진을 가져올 수 없습니다.":ex.Message; }
+            finally {
+                if(started) {
+                    executing=false;
+                    if(!disposed) { changed();OpenPendingSettings(); }
+                }
+            }
+            if(!disposed && !owner.IsDisposed)owner.Send(new {kind="room-camera",roomId,requestId,image,error=failure});
+            return failure??"CCTV 현재 사진을 불러왔습니다.";
         }
         async Task<string> ExecuteOne(Form owner,string action,string roomId,string id) {
             var room=config.Rooms.FirstOrDefault(r=>r.Id==roomId);
@@ -161,9 +191,10 @@ namespace MinaDesk {
                 else throw new IOException("아직 완성 영상이 없습니다.");
                 return "완성 영상 열림";
             }
-            await ha.Execute(config,room,action,stop.Token);
+            await ha.Execute(config,room,action,stop.Token,id);
             await ha.Refresh(config,stop.Token);
-            return room.Name+" · "+action+" 요청을 보냈습니다.";
+            string device=action.StartsWith("lamp-",StringComparison.Ordinal)?"책상 스탠드":action.StartsWith("cool-",StringComparison.Ordinal)?"작업실 냉방":action;
+            return room.Name+" · "+device+" 요청을 보냈습니다.";
         }
         public void Dispose() {
             disposed=true;timer.Dispose();stop.Cancel();ha.Dispose();if(archive!=null)archive.Dispose();youtube.Dispose();

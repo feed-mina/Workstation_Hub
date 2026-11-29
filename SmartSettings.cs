@@ -37,6 +37,8 @@ namespace MinaDesk {
         public string Window { get; set; }
         public string Dryer { get; set; }
         public string Camera { get; set; }
+        public string Lamp { get; set; }
+        public string Climate { get; set; }
         public RoomBinding() { Id=Guid.NewGuid().ToString("N"); Name="새 방"; }
     }
     public sealed class SmartSettings {

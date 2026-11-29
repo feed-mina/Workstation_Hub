@@ -16,11 +16,13 @@ namespace MinaDesk {
         }
 
         internal static readonly RoomDeviceField Vacuum=new RoomDeviceField("청소기","vacuum","청소 시작, 일시정지, 충전기로 복귀",r=>r.Vacuum,(r,v)=>r.Vacuum=v);
-        internal static readonly RoomDeviceField Speaker=new RoomDeviceField("음악 스피커","media_player","Music Assistant에서 사용할 스피커",r=>r.Speaker,(r,v)=>r.Speaker=v);
+        internal static readonly RoomDeviceField Speaker=new RoomDeviceField("구글 스피커","media_player","Music Assistant에서 사용할 스피커",r=>r.Speaker,(r,v)=>r.Speaker=v);
         internal static readonly RoomDeviceField Window=new RoomDeviceField("창문 센서","binary_sensor","창문 열림과 닫힘 상태 보기",r=>r.Window,(r,v)=>r.Window=v);
         internal static readonly RoomDeviceField Dryer=new RoomDeviceField("건조기 센서","sensor","건조기 작동 상태 보기",r=>r.Dryer,(r,v)=>r.Dryer=v);
         internal static readonly RoomDeviceField Script=new RoomDeviceField("방별 청소 동작","script","Home Assistant에서 먼저 시험한 방 청소 동작",r=>r.CleanScript,(r,v)=>r.CleanScript=v);
-        internal static readonly RoomDeviceField Camera=new RoomDeviceField("수집용 카메라","camera","사진 수집에 사용할 카메라",r=>r.Camera,(r,v)=>r.Camera=v);
+        internal static readonly RoomDeviceField Camera=new RoomDeviceField("CCTV","camera","3D 작업실 사진 보기와 영상 수집에 사용할 카메라",r=>r.Camera,(r,v)=>r.Camera=v);
+        internal static readonly RoomDeviceField Lamp=new RoomDeviceField("책상 스탠드","light","스탠드 전원과 지원되는 밝기 조절",r=>r.Lamp,(r,v)=>r.Lamp=v);
+        internal static readonly RoomDeviceField Climate=new RoomDeviceField("작업실 냉방","climate","냉방 모드 전원과 지원되는 온도 조절",r=>r.Climate,(r,v)=>r.Climate=v);
 
         internal bool AcceptsId(string id) {
             return Regex.IsMatch(id??"", "^"+Domain+@"\.[a-z0-9_]+$");
@@ -98,24 +100,26 @@ namespace MinaDesk {
             SmartSetupTheme.Add(identity,name);SmartSetupTheme.Add(identity,removeRoom);SmartSetupTheme.Add(page,identity);
 
             var cards=new TableLayoutPanel { Dock=DockStyle.Top, AutoSize=true, AutoSizeMode=AutoSizeMode.GrowAndShrink,
-                ColumnCount=2, RowCount=2, Margin=new Padding(0) };
+                ColumnCount=2, RowCount=3, Margin=new Padding(0) };
             cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));cards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
             cards.RowStyles.Add(new RowStyle(SizeType.AutoSize));cards.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             cards.Controls.Add(DeviceCard(RoomDeviceField.Vacuum),0,0);
             cards.Controls.Add(DeviceCard(RoomDeviceField.Speaker),1,0);
             cards.Controls.Add(DeviceCard(RoomDeviceField.Window),0,1);
             cards.Controls.Add(DeviceCard(RoomDeviceField.Dryer),1,1);
+            cards.Controls.Add(DeviceCard(RoomDeviceField.Lamp),0,2);
+            cards.Controls.Add(DeviceCard(RoomDeviceField.Climate),1,2);
             SmartSetupTheme.Add(page,cards);
 
             AddOptions(page,"방별 청소 동작 설정",DeviceCard(RoomDeviceField.Script));
-            var media=theme.Section("음악과 수집용 카메라");
+            var media=theme.Section("구글 스피커 재생목록과 CCTV");
             classic=theme.Input("클래식 목록 주소","");pop=theme.Input("인기가요 목록 주소","");
             classic.TextChanged+=(s,e)=> { if(!filling)selected.Classic=classic.Text.Trim(); };
             pop.TextChanged+=(s,e)=> { if(!filling)selected.Pop=pop.Text.Trim(); };
             SmartSetupTheme.Add(media,theme.Text("클래식 목록 주소"));SmartSetupTheme.Add(media,classic);
             SmartSetupTheme.Add(media,theme.Text("인기가요 목록 주소"));SmartSetupTheme.Add(media,pop);
             SmartSetupTheme.Add(media,DeviceCard(RoomDeviceField.Camera));
-            AddOptions(page,"음악 목록과 수집용 카메라 설정",media);
+            AddOptions(page,"구글 스피커 재생목록과 CCTV 설정",media);
             SelectRoom(draft.Rooms[0]);
         }
 

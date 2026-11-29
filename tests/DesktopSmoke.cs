@@ -79,8 +79,9 @@ class DesktopSmoke {
         await Dom("log","document.getElementById('history').textContent.includes('집중 표시')","event reaches log window");
         await Js("home","document.getElementById('open-room').click()");
         await Dom("home","document.querySelector('#room-stage canvas')!==null","native WebView 3D scene",15);
-        await Js("home","document.getElementById('room-lamp').click();document.getElementById('close-room').click()");
-        await Dom("home","document.getElementById('brightness').value==='0'&&!document.querySelector('#room-stage canvas')","3D toggle and cleanup");
+        await Dom("home","['room-window','room-dryer','room-camera','lamp-card','ac-card'].every(id=>document.querySelector('#room-dialog #'+id))","five devices share the 3D window");
+        await Js("home","document.querySelector('#room-controls [data-home=lamp]').click();document.getElementById('close-room').click()");
+        await Dom("home","document.querySelector('#studio-controls #brightness').value==='0'&&!document.querySelector('#room-stage canvas')","3D toggle and cleanup");
         hub.Toggles["home"].PerformClick();await Task.Delay(120);Check(!hub.Windows.ContainsKey("home")&&!hub.Toggles["home"].Checked,"tray off closes feature");
         await Dom("macro","!document.querySelector('[data-key=work_start]').disabled","work start independent of home panel");
         hub.Toggles["home"].PerformClick();await Wait(()=>hub.Windows["home"].Ready,"tray reopen");

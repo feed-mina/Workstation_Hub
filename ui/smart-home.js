@@ -2,7 +2,7 @@
   let state=null,selected='';
   const chosenDays={};
   try { selected=localStorage.getItem('smart-room')||''; } catch {}
-  const labels={cleaning:'청소 중',docked:'충전대',returning:'복귀 중',paused:'일시정지',idle:'대기',error:'기기 확인 필요',playing:'재생 중',off:'꺼짐',on:'켜짐'};
+  const labels={cleaning:'청소 중',docked:'충전대',returning:'복귀 중',paused:'일시정지',idle:'대기',error:'기기 확인 필요',playing:'재생 중',recording:'녹화 중',streaming:'스트리밍 중',running:'작동 중',open:'열림',closed:'닫힘',off:'꺼짐',on:'켜짐'};
   const text=value=>labels[value]||value;
   function element(tag,content,className) {
     const node=document.createElement(tag);
@@ -27,12 +27,17 @@
     const row=element('div',null,'device-controls');
     row.append(...buttons);node.append(row);
   }
+  function currentRoom() { return state?.rooms.find(room=>room.id===selected); }
+  function windowStatus(sensor) {
+    if(!sensor||!sensor.available)return status(sensor,'연결 전');
+    return sensor.state==='on'?'열림':sensor.state==='off'?'닫힘':text(sensor.state);
+  }
   function render(snapshot) {
-    if(!snapshot)return;
+    if(!snapshot) { state=null;return; }
     state=snapshot;
     $('smart-settings').disabled=!!state.busy;
     if(!state.rooms.some(room=>room.id===selected))selected=state.rooms[0]?.id||'';
-    const room=state.rooms.find(item=>item.id===selected);
+    const room=currentRoom();
     $('smart-status').textContent=state.status;
     $('smart-updated').textContent=state.updatedUtc?'HA 확인 · '+new Date(state.updatedUtc).toLocaleTimeString('ko-KR'):'설정에서 집과 기기를 연결하세요.';
     $('smart-status').classList.toggle('connected',state.connected);
@@ -41,20 +46,21 @@
     for(const item of state.rooms) {
       const tab=element('button',item.name);
       tab.setAttribute('aria-pressed',String(item.id===selected));
-      tab.onclick=()=>{selected=item.id;try{localStorage.setItem('smart-room',selected);}catch{}render(state);};
+      tab.onclick=()=>{selected=item.id;try{localStorage.setItem('smart-room',selected);}catch{}render(state);paintHome(model.home);window.roomView.sync();};
       $('smart-rooms').append(tab);
     }
-    const cards=$('smart-cards');cards.replaceChildren();
+    const cards=$('smart-cards'),details=$('smart-details');
+    cards.replaceChildren();details.replaceChildren();
     if(!room)return;
     const vacuum=card('청소',status(room.vacuum,'청소기를 연결하세요.'));
     controls(vacuum,[button('시작','start',room.start),button('일시정지','pause',room.pause),button('복귀','return',room.home)]);
     controls(vacuum,[button('이 방 다시 청소','room-clean',room.roomClean)]);
     if(!room.roomClean)vacuum.append(element('small','방별 청소는 HA에서 검증한 스크립트를 연결하면 켜집니다.'));
-    const music=card('음악',status(room.speaker,'Music Assistant의 스피커를 연결하세요.'));
+    const music=card('구글 스피커 연결',status(room.speaker,'Music Assistant의 스피커를 연결하세요.'));
     controls(music,[button('클래식 ▶','classic',room.classic),button('인기가요 ▶','pop',room.pop),button('정지','music-stop',room.stopMusic)]);
     const sensors=card('집 상태','');
-    const windowState=!room.window?'연결 전':!room.window.available?'확인 불가':room.window.state==='on'?'열림':room.window.state==='off'?'닫힘':text(room.window.state);
-    sensors.append(element('div','창문 · '+windowState,'sensor-line'),element('div','건조기 · '+status(room.dryer,'연결 전'),'sensor-line'));
+    sensors.append(element('div','창문 · '+windowStatus(room.window),'sensor-line'),element('div','건조기 · '+status(room.dryer,'연결 전'),'sensor-line'));
+    if(room.camera||room.cameraPreview) sensors.append(element('div','CCTV · '+status(room.camera,'확인 불가'),'sensor-line'));
     const archive=card('영상 보관',state.archive?.status||'영상 기록을 확인하세요.');
     controls(archive,[button('영상 가져오기','import'),button('전송 폴더','open-inbox'),button('보관 폴더','open-archive')]);
     archive.append(element('small',[state.watch?'폴더 수집 켜짐':'폴더 수집 꺼짐',state.daily?'예약 편집 켜짐':'예약 편집 꺼짐',state.autoUpload?'자동 업로드 켜짐':'업로드 확인 후 실행'].join(' · ')));
@@ -90,8 +96,9 @@
       archive.append(row);
     }
     if(!items.length&&!photos.length)archive.append(element('p','가져온 영상이 없습니다. U+ 앱에서 갤러리에 저장한 파일을 전송 폴더에 넣거나 직접 선택하세요.','archive-note'));
-    cards.append(vacuum,music,sensors,archive);
+    cards.append(vacuum,music);
+    details.append(archive,sensors);
   }
   $('smart-settings').onclick=()=>send('smart-settings');
-  window.smartHomeView={render};
+  window.smartHomeView={render,currentRoom,windowStatus,status,request,busy:()=>!!state?.busy};
 })();
