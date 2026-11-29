@@ -3,461 +3,249 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mini Workstation Hub · 시간대 라이브 테마</title>
-<meta name="description" content="PC 시간에 맞춰 두 시간마다 저절로 색이 바뀌는 Mini Workstation Hub 배경 프로토타입. 버튼 없이 시계만 보고 움직입니다.">
-<meta name="theme-color" content="#081a1a">
+<title>Mini Workstation Hub · 시간대 색 스며들기</title>
+<meta name="description" content="Mini Workstation Hub 여섯 창의 초록 바탕에 PC 시간에 따라 금빛·푸른빛이 은은하게 스며들고, 하나의 넓은 빛이 모든 창을 천천히 가로지르는 프로토타입.">
 <style>
 :root {
-  --top: #081a1a; --bottom: #17413a; --glow: #7fd9a8; --accent: #b9f48f; --ink: #eef5df; --surface: #163a32;
-  --key-top: #fff8e6; --key-bottom: #dce5ca; --key-ink: #203f32;
-  --card: color-mix(in srgb, var(--surface) 58%, transparent);
-  --edge: color-mix(in srgb, var(--accent) 34%, transparent);
-  --muted: color-mix(in srgb, var(--ink) 68%, transparent);
+  /* 허브 기본 초록 팔레트 (ui/style.css) */
+  --green: #123e33; --bg: #102f28; --bg-glow: #326b4e; --head-a: #214d40; --head-b: #173b32; --surface: #153a30; --raised: #1d4639;
+  --light: #f5f2de; --muted: #b5cdbb; --lime: #b8f392; --sun: #ffd46b; --line: #45695a;
+  --key-top: #fff9e8; --key-bottom: #dce4c8; --key-ink: #244635; --key-edge: #98a98d;
+  /* 시간이 정하는 값 */
+  --tint: #3f8f7a; --k: 14%; --kh: 26%; --kb: 34%; --lift: 0%; --px: 50vw; --py: 50vh;
+  /* 섞인 결과 */
+  --win-bg: color-mix(in oklab, color-mix(in oklab, var(--bg), white var(--lift)), var(--tint) var(--k));
+  --win-head-a: color-mix(in oklab, var(--head-a), var(--tint) var(--kh));
+  --win-head-b: color-mix(in oklab, var(--head-b), var(--tint) calc(var(--kh) * .7));
+  --win-surface: color-mix(in oklab, var(--surface), var(--tint) calc(var(--k) * .8));
+  --win-raised: color-mix(in oklab, var(--raised), var(--tint) calc(var(--k) * .8));
+  --win-line: color-mix(in oklab, var(--line), var(--tint) var(--kb));
+  --win-accent: color-mix(in oklab, var(--lime), var(--tint) 30%);
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; }
-body { margin: 0; overflow: hidden; font: 14px/1.5 "Segoe UI", "Malgun Gothic", sans-serif; color: var(--ink); background: var(--bottom); font-variant-numeric: tabular-nums; transition: color .9s ease; }
-#sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-#flash { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(circle at var(--fx, 50%) var(--fy, 50%), var(--accent), transparent 60%); opacity: 0; }
-#flash.go { animation: flash 1.4s ease-out; }
-@keyframes flash { 0% { opacity: .55; } 100% { opacity: 0; } }
+body { margin: 0; overflow: hidden; font: 13px/1.5 "Segoe UI", "Malgun Gothic", sans-serif; color: var(--light); font-variant-numeric: tabular-nums;
+  background: radial-gradient(ellipse at 20% 0%, color-mix(in oklab, #23413a, var(--tint) 18%), transparent 55%), radial-gradient(ellipse at 85% 100%, color-mix(in oklab, #1b3a33, var(--tint) 12%), transparent 50%), #0b1a17; }
 
-.ui { position: fixed; inset: 0; display: grid; grid-template-rows: auto 1fr auto auto; gap: 14px; padding: clamp(14px, 2.6vw, 34px); pointer-events: none; }
-.ui > * { pointer-events: auto; }
-.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; flex-wrap: wrap; }
-.brand { display: flex; align-items: center; gap: 10px; font-size: 10px; letter-spacing: .22em; font-weight: 700; color: var(--muted); }
-.brand i { width: 28px; height: 28px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff6c4, var(--accent) 70%); box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 60%, transparent); display: inline-block; transition: background .9s; }
-.period { position: relative; height: clamp(46px, 7.2vw, 84px); overflow: hidden; margin: 6px 0 0; }
-.period span { position: absolute; left: 0; top: 0; font-size: clamp(38px, 6.4vw, 76px); font-weight: 800; letter-spacing: -.06em; line-height: 1.1; white-space: nowrap; text-shadow: 0 2px 30px color-mix(in srgb, var(--top) 50%, transparent); }
-.period .in { animation: slideIn 1s cubic-bezier(.2, .8, .2, 1) both; }
-.period .out { animation: slideOut .9s cubic-bezier(.6, 0, .4, 1) both; }
-@keyframes slideIn { from { transform: translateY(110%) skewY(4deg); opacity: 0; filter: blur(8px); } to { transform: none; opacity: 1; filter: blur(0); } }
-@keyframes slideOut { to { transform: translateY(-110%) skewY(-4deg); opacity: 0; filter: blur(8px); } }
-.line { margin: 4px 0 0; font-size: 13px; color: var(--muted); display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-.line b { color: var(--accent); font-weight: 700; }
-.line .pill { border: 1px solid var(--edge); border-radius: 20px; padding: 1px 9px; font-size: 11px; }
-.clock { text-align: right; }
-.clock time { display: block; font-size: clamp(30px, 4.6vw, 54px); font-weight: 700; letter-spacing: -.05em; line-height: 1; }
-.clock small { display: block; color: var(--muted); font-size: 12px; margin-top: 6px; }
-
-.spacer { pointer-events: none; }
-
-.cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; max-width: 1120px; width: 100%; justify-self: end; perspective: 1200px; }
-.card { position: relative; border-radius: 16px; border: 1px solid var(--edge); background: var(--card); backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3); padding: 14px 16px 16px; box-shadow: 0 18px 40px -22px #000a, inset 0 1px 0 color-mix(in srgb, white 14%, transparent); transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)) translateZ(0); transition: transform .35s ease, border-color .9s, background-color .9s; transform-style: preserve-3d; overflow: hidden; }
-.card::after { content: ""; position: absolute; inset: 0; background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--accent) 22%, transparent), transparent 55%); opacity: 0; transition: opacity .4s; pointer-events: none; }
-.card:hover::after { opacity: 1; }
-.card h2 { margin: 0 0 10px; font-size: 13px; font-weight: 700; letter-spacing: -.01em; display: flex; justify-content: space-between; align-items: center; }
-.card h2 small { font-size: 10px; color: var(--muted); font-weight: 600; letter-spacing: .12em; }
+.desk { position: fixed; inset: 0; padding: 16px; display: grid; gap: 14px; grid-template-columns: 1.05fr 1fr 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, .8fr);
+  grid-template-areas: "macro pc home" "dev dev widget" "log log log"; }
+.win { position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: 10px; overflow: hidden; background: var(--win-bg); border: 1px solid var(--win-line);
+  box-shadow: 0 14px 34px -18px #000c, 0 0 0 1px #0006; transition: background-color 1.5s linear, border-color 1.5s linear; }
+.win::before, .win::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
+/* 모든 창을 같은 방향으로 아주 느리게 가로지르는 빛: 뷰포트 고정 배경이라 창 경계를 넘어 하나로 이어짐 */
+.win::before { background-image: linear-gradient(112deg, transparent 0 38%, color-mix(in oklab, var(--tint), white 25%) 50%, transparent 62% 100%); background-attachment: fixed; background-size: 220vw 100vh; background-repeat: no-repeat; background-position: -220vw 0; opacity: .13; mix-blend-mode: screen; animation: sweep 46s linear infinite; }
+@keyframes sweep { from { background-position: -220vw 0; } to { background-position: 100vw 0; } }
+/* 포인터를 따라오는 은은한 빛 */
+.win::after { background-image: radial-gradient(360px circle at var(--px) var(--py), color-mix(in oklab, var(--tint), white 30%), transparent 70%); background-attachment: fixed; background-size: 100vw 100vh; opacity: .11; mix-blend-mode: screen; }
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; font-size: 12.5px; white-space: nowrap; overflow: hidden; background: linear-gradient(120deg, var(--win-head-a), var(--win-head-b)); border-bottom: 1px solid color-mix(in oklab, var(--win-line), transparent 30%); transition: background 1.5s linear; }
+.bar i { width: 14px; height: 14px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff6c4, var(--sun) 70%); flex: 0 0 auto; }
+.bar span { opacity: .55; overflow: hidden; text-overflow: ellipsis; }
+.bar .ctl { margin-left: auto; letter-spacing: .5em; opacity: .55; font-size: 11px; }
+.body { position: relative; padding: 12px 14px; flex: 1; min-height: 0; overflow: hidden; }
+.hdr { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+.hdr b { display: block; font-size: 17px; letter-spacing: -.04em; }
+.hdr small { font-size: 9px; letter-spacing: .18em; color: color-mix(in oklab, var(--lime), var(--tint) 25%); font-weight: 700; }
+.hdr .chick { width: 30px; height: 36px; border-radius: 40% 40% 50% 50%; background: radial-gradient(circle at 40% 35%, #fff2b8, #f3c34b 70%); }
+.badge { margin-left: auto; border-radius: 30px; background: var(--win-surface); color: #d7ecbf; padding: 2px 9px; border: 1px solid var(--win-line); font-size: 10px; }
+.muted { color: var(--muted); font-size: 11px; }
+button { font: inherit; border: 1px solid var(--win-line); background: var(--win-raised); color: var(--light); border-radius: 7px; padding: 4px 10px; cursor: pointer; }
 .keys { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-.key { min-height: 66px; border: 0; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 4px; background: linear-gradient(150deg, var(--key-top), var(--key-bottom)); color: var(--key-ink); border-bottom: 4px solid color-mix(in srgb, var(--key-bottom) 70%, black); font: inherit; font-size: 11px; font-weight: 700; text-align: center; cursor: pointer; transition: background .9s, color .9s, transform .25s; }
-.key::before { content: ""; width: 16px; height: 2px; border-radius: 3px; background: color-mix(in srgb, var(--key-ink) 45%, transparent); margin-bottom: 2px; }
+.key { min-height: 68px; border-radius: 10px; border: 1px solid #dce9d2; border-bottom: 4px solid var(--key-edge); background: linear-gradient(150deg, var(--key-top), var(--key-bottom)); color: var(--key-ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; padding: 6px 3px; font-size: 11px; font-weight: 700; box-shadow: 0 3px 6px #05251d77; transition: transform .2s; }
+.key::before { content: ""; width: 17px; height: 2px; background: #9fb88c; border-radius: 4px; }
 .key b, .key small { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.key small { font-size: 9px; font-weight: 600; opacity: .7; }
-.key:hover { transform: translateY(-3px); }
-.key.on { background: linear-gradient(155deg, #ffdf84, #edc55e); color: #3a2d10; }
-.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.metric strong { display: block; font-size: 30px; font-weight: 700; letter-spacing: -.06em; line-height: 1.1; }
-.metric small { color: var(--muted); font-size: 11px; }
-.track { height: 4px; border-radius: 4px; background: color-mix(in srgb, var(--ink) 18%, transparent); overflow: hidden; margin-top: 8px; }
-.track i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 1.2s ease; box-shadow: 0 0 10px var(--accent); }
-.wave { display: block; width: 100%; height: 54px; margin-top: 10px; }
-.wave path { fill: none; stroke: var(--accent); stroke-width: 1.6; stroke-linecap: round; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 70%, transparent)); }
-.widget time { display: block; font-size: 34px; font-weight: 700; letter-spacing: -.05em; line-height: 1; }
-.widget p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.sunline { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 11px; color: var(--muted); }
-.sunline i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--edge), transparent); }
-
-.dial { max-width: 1120px; width: 100%; justify-self: end; }
-.dial ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; }
-.dial li { position: relative; border-radius: 8px; padding: 7px 6px 6px; min-height: 58px; border: 1px solid transparent; background: color-mix(in srgb, var(--surface) 38%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); font-size: 10.5px; line-height: 1.25; color: var(--muted); transition: border-color .6s, background-color .6s, color .6s, transform .5s; overflow: hidden; }
-.dial li b { display: block; color: var(--ink); font-size: 11px; margin-bottom: 1px; }
-.dial li .sw { position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--sw); }
-.dial li .fill { position: absolute; left: 0; bottom: 0; top: 0; width: 0; background: color-mix(in srgb, var(--accent) 16%, transparent); transition: width 1s linear; }
-.dial li[aria-current="true"] { border-color: var(--accent); color: var(--ink); transform: translateY(-3px); background: color-mix(in srgb, var(--surface) 70%, transparent); box-shadow: 0 10px 24px -14px color-mix(in srgb, var(--accent) 60%, transparent); }
-.dial li[aria-current="true"] b { color: var(--accent); }
-.dial li[aria-current="true"] .sw { height: 4px; box-shadow: 0 0 10px var(--accent); }
-.foot { display: flex; justify-content: space-between; gap: 12px; margin: 8px 0 0; font-size: 11px; color: var(--muted); flex-wrap: wrap; }
-.foot a { color: var(--accent); text-decoration: none; border-bottom: 1px dotted currentColor; cursor: pointer; }
-.foot a:hover { border-bottom-style: solid; }
-#demo-badge { display: none; border: 1px solid var(--accent); color: var(--accent); border-radius: 20px; padding: 1px 9px; }
-body.demo #demo-badge { display: inline-block; }
-
-@media (max-width: 820px) {
-  .cards { grid-template-columns: 1fr 1fr; }
-  .card.widget { display: none; }
-  .dial li { min-height: 44px; font-size: 9px; padding: 6px 3px 5px; }
-  .dial li b { font-size: 10px; }
+.key small { font-size: 9px; color: #486449; font-weight: 600; }
+.key:hover { transform: translateY(-2px); }
+.key.on { background: #ebbcaa; border-bottom-color: #a27f70; }
+.metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.metrics > div { padding: 10px 12px; background: var(--win-surface); border: 1px solid var(--win-line); border-radius: 12px; transition: background-color 1.5s linear, border-color 1.5s linear; }
+.metrics strong { display: block; font-size: 28px; color: #fff4c6; letter-spacing: -.06em; line-height: 1.1; }
+.mv { display: flex; align-items: center; justify-content: space-between; }
+.meter { width: 36px; height: 36px; }
+.meter circle { fill: none; stroke-width: 4; transform: rotate(-90deg); transform-origin: 50% 50%; }
+.meter .tr { stroke: #3b594a; }
+.meter .arc { stroke: var(--sun); stroke-dasharray: 0 100; stroke-linecap: round; transition: stroke-dasharray 1s ease; }
+.meter .arc.ram { stroke: var(--lime); }
+.track { height: 4px; border-radius: 4px; background: #45644f; overflow: hidden; margin-top: 7px; }
+.track i { display: block; height: 100%; width: 0; background: var(--sun); transition: width 1s; }
+.track.sage i { background: var(--lime); }
+.chart { margin-top: 10px; background: color-mix(in oklab, #0d2b24, var(--tint) 8%); border: 1px solid var(--win-line); border-radius: 12px; padding: 8px 10px; }
+.chart svg { display: block; width: 100%; height: 56px; }
+.chart path { fill: none; stroke: var(--sun); stroke-width: 1.5; stroke-linecap: round; }
+.home-card { background: var(--win-raised); border: 1px solid var(--win-line); border-radius: 12px; padding: 10px 11px; margin-top: 8px; display: flex; align-items: center; justify-content: space-between; gap: 8px; transition: background-color 1.5s linear; }
+.connected { color: var(--win-accent); }
+.cards { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.card { min-height: 66px; border-radius: 10px; border: 1px solid #dce9d2; border-bottom: 4px solid var(--key-edge); background: linear-gradient(150deg, var(--key-top), var(--key-bottom)); color: var(--key-ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 6px 3px; font-size: 11px; font-weight: 700; text-align: center; }
+.card small { font-size: 9px; color: #486449; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.card::before { content: ""; width: 14px; height: 14px; border-radius: 4px; border: 1.5px solid #6d8a6a; margin-bottom: 2px; }
+.result { margin-top: 10px; border: 1px solid var(--win-line); border-radius: 10px; padding: 10px 12px; background: var(--win-surface); display: flex; justify-content: space-between; align-items: center; transition: background-color 1.5s linear; }
+.clockbox { background: var(--win-surface); border: 1px solid var(--win-line); border-radius: 12px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; transition: background-color 1.5s linear; }
+.clockbox time { font-size: 26px; font-weight: 700; letter-spacing: -.05em; }
+.daystrip { margin-top: 10px; }
+.daystrip .strip { position: relative; height: 10px; border-radius: 6px; overflow: visible; border: 1px solid #ffffff22; }
+.daystrip .now { position: absolute; top: -4px; width: 2px; height: 18px; background: var(--light); box-shadow: 0 0 6px var(--light); border-radius: 2px; transform: translateX(-50%); transition: left 1s linear; }
+.daystrip .ticks { display: flex; justify-content: space-between; margin-top: 5px; font-size: 9px; color: var(--muted); }
+#history { margin: 0; padding: 0; list-style: none; }
+#history li { display: grid; grid-template-columns: 150px 190px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid #ffffff16; font-size: 12px; }
+#history time { color: var(--muted); font-size: 11px; }
+#history .origin { color: var(--win-accent); font-size: 11px; }
+.foot { position: fixed; right: 20px; bottom: 4px; font-size: 10px; color: #ffffff66; }
+.foot a { color: #ffffff99; text-decoration: none; border-bottom: 1px dotted currentColor; cursor: pointer; }
+body.demo .foot a { color: var(--sun); }
+@media (max-width: 980px) {
+  .desk { grid-template-columns: 1fr 1fr; grid-template-rows: auto auto auto auto; grid-template-areas: "macro pc" "home widget" "dev dev" "log log"; overflow: auto; }
+  body { overflow: auto; }
+  .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-@media (max-width: 560px) {
-  .cards { grid-template-columns: 1fr; }
-  .card.pc { display: none; }
-  .dial li span.name { display: none; }
-  .clock { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .period .in, .period .out, #flash.go { animation: none; }
-  .card { transform: none !important; }
-}
+@media (prefers-reduced-motion: reduce) { .win::before { animation: none; opacity: .06; } .key:hover { transform: none; } }
 </style>
 </head>
 <body>
-<canvas id="sky" aria-hidden="true"></canvas>
-<div id="flash" aria-hidden="true"></div>
-
-<div class="ui">
-  <header class="top">
-    <div>
-      <div class="brand"><i aria-hidden="true"></i>MINA DESK · MINI WORKSTATION HUB</div>
-      <h1 class="period" id="period" aria-live="polite"><span class="in" id="period-now"></span></h1>
-      <p class="line"><b id="range"></b><span id="next"></span><span class="pill">PC 시간 자동 적용</span><span class="pill" id="demo-badge">24시간 미리 보기 중 · Esc로 종료</span></p>
-    </div>
-    <div class="clock"><time id="clock" datetime=""></time><small id="date"></small></div>
-  </header>
-
-  <div class="spacer"></div>
-
-  <section class="cards" aria-label="허브 창 미리보기">
-    <article class="card macro">
-      <h2>매크로 패드 <small>MACRO</small></h2>
+<div class="desk">
+  <section class="win" style="grid-area: macro">
+    <div class="bar"><i></i>매크로 패드 <span>· Mini Workstation Hub</span><span class="ctl">— ☐ ✕</span></div>
+    <div class="body">
+      <p class="muted" style="margin:0 0 8px">GitHub · 클라우드 · 코딩·PR · 내 PC 공유</p>
       <div class="keys">
-        <button class="key" type="button"><b>업무 시작</b><small>work-cycle · AI</small></button>
-        <button class="key" type="button"><b>퇴근 · 잠금</b><small>PC 잠금</small></button>
-        <button class="key on" type="button"><b>볼륨 음소거</b><small>음소거 중</small></button>
-        <button class="key" type="button"><b>VS Code</b><small>앱 열기</small></button>
+        <div class="key"><b>업무 시작</b><small>work-cycle · AI</small></div>
+        <div class="key"><b>퇴근 · 잠금</b><small>PC 잠금</small></div>
+        <div class="key on"><b>볼륨 음소거</b><small>음소거 중</small></div>
+        <div class="key"><b>VS Code</b><small>앱 열기</small></div>
       </div>
-    </article>
-    <article class="card pc">
-      <h2>PC 성능 <small>LIVE</small></h2>
-      <div class="metrics">
-        <div class="metric"><small>CPU 사용률</small><strong id="cpu">—</strong><div class="track"><i id="cpu-bar"></i></div></div>
-        <div class="metric"><small>메모리 사용률</small><strong id="ram">—</strong><div class="track"><i id="ram-bar"></i></div></div>
-      </div>
-      <svg class="wave" viewBox="0 0 300 54" preserveAspectRatio="none" aria-hidden="true"><path id="wave" d=""></path></svg>
-    </article>
-    <article class="card widget">
-      <h2>보조 위젯 <small>이 PC</small></h2>
-      <time id="clock2"></time>
-      <p id="date2"></p>
-      <div class="sunline"><span id="sun-label"></span><i></i><span id="sun-pos"></span></div>
-    </article>
+    </div>
   </section>
 
-  <nav class="dial" aria-label="자동 전환 시간표">
-    <ol id="dial"></ol>
-    <p class="foot">
-      <span>두 시간마다 색이 저절로 바뀝니다 · 전환은 정각 전후 20분 동안 부드럽게 · 마우스를 움직이거나 빈 곳을 클릭해 보세요</span>
-      <a id="demo-link" role="button" tabindex="0">하루 전체 미리 보기 (데모, 72초)</a>
-    </p>
-  </nav>
+  <section class="win" style="grid-area: pc">
+    <div class="bar"><i></i>PC 성능 <span>· Mini Workstation Hub</span><span class="ctl">— ☐ ✕</span></div>
+    <div class="body">
+      <div class="metrics">
+        <div><small class="muted">CPU 사용률</small><div class="mv"><strong id="cpu">—</strong><svg class="meter" viewBox="0 0 44 44"><circle class="tr" cx="22" cy="22" r="16" pathLength="100"/><circle class="arc" id="cpu-arc" cx="22" cy="22" r="16" pathLength="100"/></svg></div><div class="track"><i id="cpu-bar"></i></div></div>
+        <div><small class="muted">메모리 사용률</small><div class="mv"><strong id="ram">—</strong><svg class="meter" viewBox="0 0 44 44"><circle class="tr" cx="22" cy="22" r="16" pathLength="100"/><circle class="arc ram" id="ram-arc" cx="22" cy="22" r="16" pathLength="100"/></svg></div><div class="track sage"><i id="ram-bar"></i></div></div>
+      </div>
+      <div class="chart"><div class="muted">사용률 추이</div><svg viewBox="0 0 300 56" preserveAspectRatio="none"><path id="wave" d=""/></svg></div>
+    </div>
+  </section>
+
+  <section class="win" style="grid-area: home">
+    <div class="bar"><i></i>스마트홈 <span>· Mini Workstation Hub</span><span class="ctl">— ☐ ✕</span></div>
+    <div class="body">
+      <div class="hdr"><div class="chick"></div><div><small>MINA DESK</small><b>스마트홈</b></div><span class="badge">방별 연결</span></div>
+      <div class="home-card"><div><div class="connected">Home Assistant 연결됨</div><small class="muted">HA 확인 · <span id="ha-time"></span></small></div><button type="button">연결 설정</button></div>
+      <div class="home-card"><div><b>책상 스탠드</b><small class="muted">밝기 70%</small></div><button type="button">켜짐</button></div>
+    </div>
+  </section>
+
+  <section class="win" style="grid-area: dev">
+    <div class="bar"><i></i>개발자 컨트롤 <span>· Mini Workstation Hub</span><span class="ctl">— ☐ ✕</span></div>
+    <div class="body">
+      <div class="hdr" style="margin-bottom:8px"><div><b>Claude 작업 제어</b><small class="muted" style="letter-spacing:0;color:var(--muted);font-weight:400">이 PC의 Claude Code로 요청을 보내고, 끝나면 이 창에 답을 표시합니다.</small></div><span class="badge">카드 검색</span></div>
+      <div class="cards">
+        <div class="card">Claude 작업<small>요청 준비</small></div><div class="card">실행 설정<small>fable · 파일 고치기 허용</small></div><div class="card">저장한 대화<small>대화 번호</small></div><div class="card">이어서 하기<small>열기</small></div>
+        <div class="card">클로드 앱 열기<small>열기</small></div><div class="card">Git 검토<small>조회</small></div><div class="card">로컬 검증<small>확인 필요</small></div><div class="card">스킬<small>조회</small></div>
+      </div>
+      <div class="result"><div><b>Claude 앱</b><div class="muted">Claude 앱 열기를 요청했습니다.</div></div><button type="button">결과 닫기</button></div>
+    </div>
+  </section>
+
+  <section class="win" style="grid-area: widget">
+    <div class="bar"><i></i>보조 위젯 <span>· Mini Workstation Hub</span><span class="ctl">— ☐ ✕</span></div>
+    <div class="body">
+      <div class="hdr"><div class="chick"></div><div><small>MINA DESK</small><b>보조 위젯</b></div><span class="badge">이 PC</span></div>
+      <div class="clockbox"><div><b>이 PC의 시간</b><div class="muted" id="date"></div></div><time id="clock"></time></div>
+      <div class="daystrip" aria-label="오늘 하루 색의 흐름"><div class="strip" id="strip"><i class="now" id="now"></i></div><div class="ticks"><span>0시</span><span>6시</span><span>12시</span><span>18시</span><span>24시</span></div></div>
+    </div>
+  </section>
+
+  <section class="win" style="grid-area: log">
+    <div class="bar"><i></i>작업 기록 <span>· Mini Workstation Hub</span><span class="ctl">— ☐ ✕</span></div>
+    <div class="body">
+      <div class="hdr" style="margin-bottom:4px"><span class="muted">60개 · 최근 순</span><span class="badge">공유 설정</span></div>
+      <ol id="history">
+        <li><time>2026-11-30 03:06:11</time><span class="origin">DESKTOP-6Q1BUCG · PC 명령</span><span>볼륨 음소거 · 켜짐</span></li>
+        <li><time>2026-11-29 18:48:15</time><span class="origin">DESKTOP-6Q1BUCG · 매크로</span><span>Claude 버튼 · 오늘 기록 정리</span></li>
+        <li><time>2026-11-29 18:40:02</time><span class="origin">DESKTOP-6Q1BUCG · 매크로</span><span>Claude 버튼 · 이어서 하기</span></li>
+      </ol>
+    </div>
+  </section>
 </div>
+<p class="foot"><a id="demo" role="button" tabindex="0">하루 빠르게 보기 (데모 72초)</a></p>
 
 <script>
 "use strict";
-// ---------- 시간대 키프레임 (정각 기준, 2시간 간격) ----------
-const KEYS = [
-  { h: 5,  name: "이른 아침",        top: "#2a2342", bot: "#7a3f5a", glow: "#ffa58a", acc: "#ffb79b", ink: "#fff1e8", surf: "#432b4a", keyTop: "#fff0e4", keyBot: "#e9c9c0", keyInk: "#4a2436", dark: true },
-  { h: 7,  name: "아침",             top: "#6fa9d6", bot: "#ffd7a6", glow: "#fff0c2", acc: "#c77a00", ink: "#2b2416", surf: "#fff2dc", keyTop: "#fffaf0", keyBot: "#f6dfc0", keyInk: "#4a3416", dark: false },
-  { h: 9,  name: "이른 오전",        top: "#4f9fe4", bot: "#d4ecfb", glow: "#ffffff", acc: "#1868b3", ink: "#14314a", surf: "#e8f5fe", keyTop: "#ffffff", keyBot: "#d9ecf8", keyInk: "#17374c", dark: false },
-  { h: 11, name: "아침과 점심 사이", top: "#4a9be0", bot: "#dcf3d2", glow: "#fff9c9", acc: "#2f8a3c", ink: "#1e3a22", surf: "#edf8e6", keyTop: "#fbfff5", keyBot: "#d8ecc9", keyInk: "#25432a", dark: false },
-  { h: 13, name: "점심",             top: "#3c8cdd", bot: "#fff1b4", glow: "#fffbdc", acc: "#b57f00", ink: "#3a2d10", surf: "#fff7d9", keyTop: "#fffdf0", keyBot: "#f7e6ae", keyInk: "#4a3a12", dark: false },
-  { h: 15, name: "오후 중간",        top: "#5b92cc", bot: "#ffd3a8", glow: "#ffd1a0", acc: "#c9521c", ink: "#45281a", surf: "#ffeadb", keyTop: "#fff6ee", keyBot: "#f7d4bd", keyInk: "#5a2f1f", dark: false },
-  { h: 17, name: "오후 끝",          top: "#45427e", bot: "#ff8f55", glow: "#ffc36a", acc: "#ffb25c", ink: "#fff1de", surf: "#5c3f4f", keyTop: "#ffe9cf", keyBot: "#f1c39a", keyInk: "#4e2a1a", dark: true },
-  { h: 19, name: "초저녁",           top: "#241f4b", bot: "#b94f78", glow: "#ff8fb8", acc: "#ff9fd6", ink: "#ffe9f7", surf: "#3e2a55", keyTop: "#f9d9ec", keyBot: "#dcb0d2", keyInk: "#3b1f44", dark: true },
-  { h: 21, name: "저녁 중간",        top: "#121736", bot: "#3b4a90", glow: "#8290ff", acc: "#aab8ff", ink: "#e9edff", surf: "#232b56", keyTop: "#d9deff", keyBot: "#b4bcf0", keyInk: "#1e2452", dark: true },
-  { h: 23, name: "늦은 저녁",        top: "#0b1826", bot: "#1e4058", glow: "#4fb8d8", acc: "#8ee6f7", ink: "#dff7ff", surf: "#163241", keyTop: "#d4f3fb", keyBot: "#a9d8e6", keyInk: "#0f2a3a", dark: true },
-  { h: 1,  name: "깊은 밤",          top: "#07081a", bot: "#1d1a3e", glow: "#6f5dff", acc: "#cbb9ff", ink: "#ebe6ff", surf: "#1c1838", keyTop: "#e3dcff", keyBot: "#bdb1ec", keyInk: "#241c4a", dark: true },
-  { h: 3,  name: "새벽 · 깊은 새벽", top: "#081a1a", bot: "#17413a", glow: "#7fd9a8", acc: "#b9f48f", ink: "#eef5df", surf: "#163a32", keyTop: "#fff8e6", keyBot: "#dce5ca", keyInk: "#203f32", dark: true }
+// 시각별 기준점: 초록 바탕에 섞일 색(tint), 섞는 세기(k, 창 안쪽 %), 밝기 보정(lift %)
+// 05·07·09·11·13·15·17·19·21·23·01·03시가 기준점이고 그 사이는 천천히 이어집니다.
+const ANCHORS = [
+  { h: 5,  tint: "#c98aa0", k: 12, lift: 1 },   // 동트기 전 장밋빛
+  { h: 7,  tint: "#ffcf7a", k: 16, lift: 3 },   // 따뜻한 금빛
+  { h: 9,  tint: "#ffe9b0", k: 14, lift: 5 },   // 밝은 햇살
+  { h: 11, tint: "#dff5c8", k: 12, lift: 6 },   // 맑고 산뜻함
+  { h: 13, tint: "#fff1b0", k: 13, lift: 6 },   // 가장 밝은 때
+  { h: 15, tint: "#ffd3a0", k: 14, lift: 4 },   // 복숭아빛 오후
+  { h: 17, tint: "#ff9f6a", k: 17, lift: 2 },   // 노을 호박빛
+  { h: 19, tint: "#d07aa8", k: 15, lift: 0 },   // 보랏빛 어스름
+  { h: 21, tint: "#7f8cff", k: 14, lift: 0 },   // 푸른 저녁
+  { h: 23, tint: "#4fb8d8", k: 13, lift: 0 },   // 청록빛 밤
+  { h: 1,  tint: "#6f6fd8", k: 12, lift: 0 },   // 깊은 남보라
+  { h: 3,  tint: "#3f8f7a", k: 10, lift: 0 }    // 허브 본래 초록에 가장 가까움
 ];
-const SLOT = 2;            // 시간
-const TRANSITION = 1 / 3;  // 정각 전후 20분 동안 블렌드
-const DEMO_SECONDS = 72;   // 데모: 24시간을 72초에
-const COLOR_PROPS = ["top", "bot", "glow", "acc", "ink", "surf", "keyTop", "keyBot", "keyInk"];
-
+const DEMO_SECONDS = 72;
 const $ = id => document.getElementById(id);
 const hex = c => [parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16)];
-const mixRgb = (a, b, u) => a.map((v, i) => Math.round(v + (b[i] - v) * u));
-const css = c => "rgb(" + c[0] + " " + c[1] + " " + c[2] + ")";
-const rgba = (c, a) => "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")";
-const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-const smooth = u => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+const lerp = (a, b, u) => a + (b - a) * u;
 const pad = n => String(n).padStart(2, "0");
-const hhmm = h => pad(h % 24) + ":00";
-KEYS.forEach(k => COLOR_PROPS.forEach(p => { k[p + "C"] = hex(k[p]); }));
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+ANCHORS.forEach(a => a.rgb = hex(a.tint));
 
-// ---------- 시간 → 팔레트 ----------
-function paletteAt(t) {           // t: 0~24 (소수 시간)
-  const s = (t - KEYS[0].h + 24) % 24;
-  const idx = Math.floor(s / SLOT);
-  const frac = s - idx * SLOT;
-  let a = KEYS[idx], b = KEYS[idx], w = 0;
-  if (frac < TRANSITION / 2) { a = KEYS[(idx + 11) % 12]; b = KEYS[idx]; w = smooth(0.5 + frac / TRANSITION); }
-  else if (frac > SLOT - TRANSITION / 2) { a = KEYS[idx]; b = KEYS[(idx + 1) % 12]; w = smooth((frac - (SLOT - TRANSITION / 2)) / TRANSITION); }
-  const mix = p => mixRgb(a[p + "C"], b[p + "C"], w);
-  const inkFrom = w < 0.5 ? a : b;    // 글자색은 중간 회색을 피하려고 50%에서 교체
-  return { idx, frac, key: KEYS[idx], top: mix("top"), bot: mix("bot"), glow: mix("glow"), acc: mix("acc"), surf: mix("surf"),
-           ink: inkFrom.inkC, keyTop: inkFrom.keyTopC, keyBot: inkFrom.keyBotC, keyInk: inkFrom.keyInkC, dark: inkFrom.dark,
-           night: nightness(t) };
+function tintAt(t) {                 // t: 0~24, 기준점 사이를 코사인 완화로 연결
+  const s = (t - ANCHORS[0].h + 24) % 24, i = Math.floor(s / 2), a = ANCHORS[i], b = ANCHORS[(i + 1) % 12];
+  const u = (1 - Math.cos((s - i * 2) / 2 * Math.PI)) / 2;
+  const rgb = a.rgb.map((v, j) => Math.round(lerp(v, b.rgb[j], u)));
+  return { rgb, k: lerp(a.k, b.k, u), lift: lerp(a.lift, b.lift, u) };
 }
-function nightness(t) {          // 0 낮 ~ 1 밤 (별·오로라 강도)
-  if (t >= 20 || t < 4) return 1;
-  if (t >= 18) return smooth((t - 18) / 2);
-  if (t < 5.5) return 1 - smooth((t - 4) / 1.5);
-  return 0;
-}
-function celestial(t) {          // 해(5~19시) / 달(19~5시) 위치 0~1
-  const day = t >= 5 && t < 19;
-  const u = day ? (t - 5) / 14 : (((t - 19) + 24) % 24) / 10;
-  return { day, u, x: 0.08 + u * 0.84, y: 0.78 - Math.sin(u * Math.PI) * 0.6 };
-}
-
-// ---------- 캔버스 장면 ----------
-const canvas = $("sky"), ctx = canvas.getContext("2d");
-let W = 0, H = 0;
-const pointer = { x: 0.5, y: 0.5, tx: 0.5, ty: 0.5 };
-const stars = Array.from({ length: 180 }, () => ({ x: Math.random(), y: Math.random() * 0.7, r: Math.random() * 1.3 + 0.3, p: Math.random() * 6.28, s: 0.6 + Math.random() * 1.8 }));
-const motes = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), r: 1 + Math.random() * 2.4, vx: (Math.random() - 0.5) * 0.00012, vy: -0.00004 - Math.random() * 0.00012, p: Math.random() * 6.28 }));
-const sparks = [];
-const ripples = [];
-const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-function resize() {
-  const dpr = Math.min(devicePixelRatio || 1, 1.5);
-  W = innerWidth; H = innerHeight;
-  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-}
-addEventListener("resize", resize); resize();
-
-function hill(seed, x, amp) {
-  return Math.sin(x * 3.1 + seed) * amp + Math.sin(x * 7.3 + seed * 2.1) * amp * 0.45 + Math.sin(x * 13.7 + seed * 0.7) * amp * 0.2;
-}
-function drawHills(p, time, ox, oy) {
-  const layers = [[0.80, 0.045, 0.22, 1.0], [0.86, 0.035, 0.38, 0.6], [0.92, 0.025, 0.55, 0.3]];
-  layers.forEach(([base, amp, darken, par], i) => {
-    ctx.beginPath();
-    ctx.moveTo(-50, H + 50);
-    for (let x = -50; x <= W + 50; x += 12) {
-      ctx.lineTo(x + ox * par * 40, H * base + hill(i * 11 + 3, x / W + time * 0.002 * (i + 1), amp) * H + oy * par * 16);
-    }
-    ctx.lineTo(W + 50, H + 50); ctx.closePath();
-    ctx.fillStyle = css(mixRgb(p.bot, [0, 0, 0], darken * (p.dark ? 1 : 0.55)));
-    ctx.fill();
-  });
-}
-
-let last = performance.now();
-function frame(nowMs) {
-  const dt = Math.min(0.05, (nowMs - last) / 1000); last = nowMs;
-  const t = currentHour();
-  const p = paletteAt(t);
-  applyPalette(p, t);
-
-  pointer.x += (pointer.tx - pointer.x) * 0.06; pointer.y += (pointer.ty - pointer.y) * 0.06;
-  const ox = pointer.x - 0.5, oy = pointer.y - 0.5;
-  const time = nowMs / 1000;
-
-  // 하늘 그라데이션
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, css(p.top)); g.addColorStop(1, css(p.bot));
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-
-  // 해·달 광륜
-  const c = celestial(t);
-  const cx = c.x * W + ox * -30, cy = c.y * H + oy * -20;
-  const pulse = 1 + Math.sin(time * 0.8) * 0.04;
-  const halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * 0.55 * pulse);
-  halo.addColorStop(0, css(p.glow)); halo.addColorStop(0.18, rgba(p.glow, 0.45)); halo.addColorStop(1, rgba(p.glow, 0));
-  ctx.globalAlpha = c.day ? 0.75 : 0.5; ctx.fillStyle = halo; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
-
-  // 별
-  if (p.night > 0) {
-    ctx.fillStyle = "#fff";
-    stars.forEach(s => {
-      ctx.globalAlpha = p.night * (0.55 + 0.45 * Math.sin(time * s.s + s.p));
-      ctx.beginPath(); ctx.arc(s.x * W + ox * -12, s.y * H + oy * -8, s.r, 0, 6.28); ctx.fill();
-    });
-    ctx.globalAlpha = 1;
-  }
-
-  // 오로라 리본(밤) / 구름 띠(낮)
-  ctx.save();
-  ctx.globalCompositeOperation = p.dark ? "lighter" : "soft-light";
-  ctx.lineCap = "round";
-  for (let i = 0; i < 3; i++) {
-    const yBase = H * (0.22 + i * 0.12), amp = H * (0.05 + i * 0.015);
-    ctx.beginPath();
-    for (let x = -20; x <= W + 20; x += 16) {
-      const y = yBase + Math.sin(x / W * 4 + time * (0.25 + i * 0.08) + i) * amp + Math.sin(x / W * 11 - time * 0.4) * amp * 0.3 + oy * 30 * (i + 1);
-      if (x === -20) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.lineWidth = H * (0.05 + i * 0.02);
-    ctx.strokeStyle = p.dark ? rgba(p.acc, 0.07 + 0.05 * p.night) : "rgba(255,255,255,0.35)";
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  // 해 / 달 본체
-  const bodyR = Math.min(W, H) * (c.day ? 0.055 : 0.042);
-  ctx.save();
-  ctx.shadowColor = css(p.glow); ctx.shadowBlur = bodyR * 1.6;
-  const body = ctx.createRadialGradient(cx - bodyR * 0.3, cy - bodyR * 0.3, bodyR * 0.1, cx, cy, bodyR);
-  body.addColorStop(0, "#fffdf2"); body.addColorStop(1, css(p.glow));
-  ctx.fillStyle = body; ctx.beginPath(); ctx.arc(cx, cy, bodyR, 0, 6.28); ctx.fill();
-  ctx.restore();
-  if (!c.day) {   // 초승달 깎기: 하늘색으로 덮기
-    const sky = ctx.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, css(p.top)); sky.addColorStop(1, css(p.bot));
-    ctx.fillStyle = sky; ctx.beginPath(); ctx.arc(cx + bodyR * 0.45, cy - bodyR * 0.2, bodyR * 0.82, 0, 6.28); ctx.fill();
-  }
-
-  // 언덕(패럴랙스)
-  drawHills(p, time, ox, oy);
-
-  // 부유 입자
-  if (!reduceMotion) {
-    motes.forEach(m => {
-      m.p += dt;
-      m.x += m.vx * dt * 60 + Math.sin(m.p * 0.7) * 0.00008; m.y += m.vy * dt * 60;
-      const dx = m.x - pointer.x, dy = (m.y - pointer.y) * (H / W);
-      const d2 = dx * dx + dy * dy;
-      if (d2 < 0.012) { const f = (0.012 - d2) * 2.2; m.x += dx * f; m.y += dy * f; }
-      if (m.y < -0.02) { m.y = 1.02; m.x = Math.random(); }
-      if (m.x < -0.02) m.x = 1.02; else if (m.x > 1.02) m.x = -0.02;
-      ctx.fillStyle = rgba(p.acc, 0.35 + 0.35 * Math.sin(m.p * 1.3));
-      ctx.beginPath(); ctx.arc(m.x * W, m.y * H, m.r, 0, 6.28); ctx.fill();
-    });
-  }
-  // 클릭 스파크 · 파문
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    const s = sparks[i]; s.life -= dt * 0.9; if (s.life <= 0) { sparks.splice(i, 1); continue; }
-    s.vy += 160 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
-    ctx.fillStyle = rgba(p.glow, s.life);
-    ctx.beginPath(); ctx.arc(s.x, s.y, 1.2 + s.life * 2.4, 0, 6.28); ctx.fill();
-  }
-  for (let i = ripples.length - 1; i >= 0; i--) {
-    const r = ripples[i]; r.life -= dt * 0.7; if (r.life <= 0) { ripples.splice(i, 1); continue; }
-    ctx.strokeStyle = rgba(p.acc, r.life * 0.8); ctx.lineWidth = 1.5 + r.life * 2;
-    ctx.beginPath(); ctx.arc(r.x, r.y, (1 - r.life) * Math.min(W, H) * 0.35, 0, 6.28); ctx.stroke();
-  }
-  // 비네트
-  const v = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.8);
-  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, p.dark ? "rgba(0,0,0,0.45)" : "rgba(0,0,0,0.18)");
-  ctx.fillStyle = v; ctx.fillRect(0, 0, W, H);
-
-  requestAnimationFrame(frame);
-}
-
-// ---------- DOM 적용 ----------
 const root = document.documentElement.style;
-const themeMeta = document.querySelector("meta[name=theme-color]");
-let activeIdx = -1, lastSig = "";
-function applyPalette(p, t) {
-  const sig = p.top.join() + p.bot.join() + p.acc.join() + p.ink.join();
-  if (sig !== lastSig) {
-    root.setProperty("--top", css(p.top)); root.setProperty("--bottom", css(p.bot)); root.setProperty("--glow", css(p.glow));
-    root.setProperty("--accent", css(p.acc)); root.setProperty("--ink", css(p.ink)); root.setProperty("--surface", css(p.surf));
-    root.setProperty("--key-top", css(p.keyTop)); root.setProperty("--key-bottom", css(p.keyBot)); root.setProperty("--key-ink", css(p.keyInk));
-    themeMeta.setAttribute("content", css(p.top));
-    lastSig = sig;
-  }
-  if (p.idx !== activeIdx) {
-    const first = activeIdx === -1;
-    activeIdx = p.idx;
-    setPeriod(p.key.name, first);
-    dialItems.forEach((li, i) => li.setAttribute("aria-current", String(i === p.idx)));
-    if (!first) {
-      const c = celestial(t), flash = $("flash");
-      flash.style.setProperty("--fx", c.x * 100 + "%"); flash.style.setProperty("--fy", c.y * 100 + "%");
-      flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
-    }
-  }
-  dialItems[p.idx].querySelector(".fill").style.width = (p.frac / SLOT * 100) + "%";
+function apply(t) {
+  const c = tintAt(t);
+  root.setProperty("--tint", "rgb(" + c.rgb.join(" ") + ")");
+  root.setProperty("--k", c.k.toFixed(1) + "%");
+  root.setProperty("--kh", (c.k * 2.2).toFixed(1) + "%");
+  root.setProperty("--kb", (c.k * 2.8).toFixed(1) + "%");
+  root.setProperty("--lift", c.lift.toFixed(1) + "%");
+  $("now").style.left = (t / 24 * 100) + "%";
 }
-function setPeriod(name, first) {
-  const box = $("period"), old = box.querySelector("span");
-  if (first) { old.textContent = name; return; }
-  const span = document.createElement("span"); span.className = "in"; span.textContent = name;
-  old.className = "out";
-  if (reduceMotion) old.remove(); else old.addEventListener("animationend", () => old.remove(), { once: true });
-  box.append(span);
-}
-const dialItems = KEYS.map(k => {
-  const li = document.createElement("li");
-  li.style.setProperty("--sw", "linear-gradient(90deg, " + k.top + ", " + k.bot + ")");
-  const sw = document.createElement("i"); sw.className = "sw"; sw.setAttribute("aria-hidden", "true");
-  const fill = document.createElement("i"); fill.className = "fill"; fill.setAttribute("aria-hidden", "true");
-  const b = document.createElement("b"); b.textContent = hhmm(k.h);
-  const name = document.createElement("span"); name.className = "name"; name.textContent = k.name;
-  li.append(sw, fill, b, name);
-  $("dial").append(li);
-  return li;
-});
+// 하루 색 띠(보조 위젯): 이름 대신 색만 보여 줍니다
+$("strip").style.background = "linear-gradient(90deg," + Array.from({ length: 25 }, (_, i) => {
+  const c = tintAt(i % 24); return "color-mix(in oklab, #102f28, rgb(" + c.rgb.join(" ") + ") " + (c.k * 2.6).toFixed(0) + "%) " + (i / 24 * 100).toFixed(1) + "%";
+}).join(",") + ")";
 
-// ---------- 시계 / 데모 ----------
-const dateFmt = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" });
-let demo = null;   // { start, from }
-function currentHour() {
+let demo = null;
+function hourNow() {
   if (demo) {
     const e = (performance.now() - demo.start) / 1000;
-    if (e >= DEMO_SECONDS) stopDemo();
-    else return (demo.from + e / DEMO_SECONDS * 24) % 24;
+    if (e < DEMO_SECONDS) return (demo.from + e / DEMO_SECONDS * 24) % 24;
+    demo = null; document.body.classList.remove("demo");
   }
   const d = new Date();
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600 + d.getMilliseconds() / 3.6e6;
 }
-function startDemo() { if (demo) return; demo = { start: performance.now(), from: currentHour() }; document.body.classList.add("demo"); tick(); }
-function stopDemo() { demo = null; document.body.classList.remove("demo"); }
-$("demo-link").addEventListener("click", () => demo ? stopDemo() : startDemo());
-$("demo-link").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); demo ? stopDemo() : startDemo(); } });
-addEventListener("keydown", e => { if (e.key === "Escape") stopDemo(); });
+$("demo").addEventListener("click", () => { if (demo) { demo = null; document.body.classList.remove("demo"); } else { demo = { start: performance.now(), from: hourNow() }; document.body.classList.add("demo"); } });
+addEventListener("keydown", e => { if (e.key === "Escape") { demo = null; document.body.classList.remove("demo"); } });
+addEventListener("pointermove", e => { root.setProperty("--px", e.clientX + "px"); root.setProperty("--py", e.clientY + "px"); });
 
-let cpu = 38, ram = 82;
-const waveBuf = Array(40).fill(40);
+const dateFmt = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "long" });
+let cpu = 38, ram = 82; const buf = Array(40).fill(40);
 function tick() {
-  const t = currentHour();
-  const h = Math.floor(t), m = Math.floor((t - h) * 60), s = Math.floor(((t - h) * 60 - m) * 60);
-  const text = pad(h) + ":" + pad(m) + ":" + pad(s);
-  $("clock").textContent = text; $("clock").setAttribute("datetime", pad(h) + ":" + pad(m)); $("clock2").textContent = text;
-  const ds = dateFmt.format(new Date());
-  $("date").textContent = ds + (demo ? " · 미리 보기" : ""); $("date2").textContent = ds;
-  const p = paletteAt(t), next = KEYS[(p.idx + 1) % 12];
-  $("range").textContent = hhmm(p.key.h) + " – " + hhmm(next.h);
-  const remain = SLOT - p.frac, rh = Math.floor(remain), rm = Math.floor((remain - rh) * 60);
-  $("next").textContent = "다음 전환 " + hhmm(next.h) + " (" + next.name + ") 까지 " + (rh ? rh + "시간 " : "") + rm + "분";
-  const c = celestial(t);
-  $("sun-label").textContent = c.day ? "해" : "달";
-  $("sun-pos").textContent = c.day ? (c.u < 0.5 ? "떠오르는 중" : "기우는 중") + " · 고도 " + Math.round(Math.sin(c.u * Math.PI) * 100) + "%" : "밤하늘 " + Math.round(c.u * 100) + "% 지남";
-  // PC 성능 표시용 가짜 데이터
+  const t = hourNow(), h = Math.floor(t), m = Math.floor((t - h) * 60), s = Math.floor(((t - h) * 60 - m) * 60);
+  $("clock").textContent = pad(h) + ":" + pad(m) + ":" + pad(s);
+  $("date").textContent = dateFmt.format(new Date()) + (demo ? " · 미리 보기" : "");
+  $("ha-time").textContent = (h < 12 ? "오전 " : "오후 ") + pad(h % 12 || 12) + ":" + pad(m);
   cpu = clamp(cpu + (Math.random() - 0.5) * 9, 12, 96); ram = clamp(ram + (Math.random() - 0.5) * 2, 55, 92);
   $("cpu").textContent = Math.round(cpu) + "%"; $("ram").textContent = Math.round(ram) + "%";
   $("cpu-bar").style.width = cpu + "%"; $("ram-bar").style.width = ram + "%";
-  waveBuf.push(cpu); waveBuf.shift();
-  $("wave").setAttribute("d", waveBuf.map((v, i) => (i ? "L" : "M") + (i / 39 * 300).toFixed(1) + " " + (52 - v / 100 * 48).toFixed(1)).join(" "));
+  $("cpu-arc").style.strokeDasharray = cpu + " 100"; $("ram-arc").style.strokeDasharray = ram + " 100";
+  buf.push(cpu); buf.shift();
+  $("wave").setAttribute("d", buf.map((v, i) => (i ? "L" : "M") + (i / 39 * 300).toFixed(1) + " " + (54 - v / 100 * 50).toFixed(1)).join(" "));
 }
-setInterval(tick, 1000); tick();
-
-// ---------- 인터랙션 ----------
-const cards = Array.from(document.querySelectorAll(".card"));
-addEventListener("pointermove", e => {
-  pointer.tx = e.clientX / W; pointer.ty = e.clientY / H;
-  const card = e.target.closest ? e.target.closest(".card") : null;
-  cards.forEach(c => {
-    if (c === card) {
-      const b = c.getBoundingClientRect(), mx = (e.clientX - b.left) / b.width, my = (e.clientY - b.top) / b.height;
-      c.style.setProperty("--mx", mx * 100 + "%"); c.style.setProperty("--my", my * 100 + "%");
-      c.style.setProperty("--ry", ((mx - 0.5) * 10) + "deg"); c.style.setProperty("--rx", ((0.5 - my) * 8) + "deg");
-    } else { c.style.setProperty("--rx", "0deg"); c.style.setProperty("--ry", "0deg"); }
-  });
-});
-addEventListener("pointerdown", e => {
-  if (e.target.closest && e.target.closest("button, a, .card, .dial")) return;
-  ripples.push({ x: e.clientX, y: e.clientY, life: 1 });
-  for (let i = 0; i < 34; i++) {
-    const a = Math.random() * 6.28, v = 60 + Math.random() * 220;
-    sparks.push({ x: e.clientX, y: e.clientY, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 80, life: 0.7 + Math.random() * 0.5 });
-  }
-});
-document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = performance.now(); tick(); } });
-requestAnimationFrame(frame);
+function frame() { apply(hourNow()); requestAnimationFrame(frame); }
+setInterval(tick, 1000); tick(); frame();
 </script>
 </body>
 </html>
