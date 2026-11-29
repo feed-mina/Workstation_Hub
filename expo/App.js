@@ -8,7 +8,6 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Clipboard from 'expo-clipboard';
 import * as Device from 'expo-device';
-import { Paths } from 'expo-file-system';
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import {
@@ -93,13 +92,20 @@ function formatBytes(bytes) {
 }
 
 function Performance() {
-  let free, total;
-  try { free = Paths.availableDiskSpace; total = Paths.totalDiskSpace; } catch { /* The web preview does not expose disk space. */ }
+  const [disk, setDisk] = useState(null);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let active = true;
+    import('expo-file-system').then(({ Paths }) => {
+      if (active) setDisk({ free: Paths.availableDiskSpace, total: Paths.totalDiskSpace });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, []);
   return (
     <>
       <Card title="이 휴대폰"><Text style={s.muted}>{Device.modelName || '기기 이름을 확인할 수 없어요.'}</Text></Card>
       <Card title="전체 메모리"><Text style={s.value}>{formatBytes(Device.totalMemory)}</Text></Card>
-      <Card title="내부 저장공간"><Text style={s.value}>{formatBytes(free)} 여유</Text><Text style={s.muted}>전체 {formatBytes(total)}</Text></Card>
+      <Card title="내부 저장공간">{disk ? <><Text style={s.value}>{formatBytes(disk.free)} 여유</Text><Text style={s.muted}>전체 {formatBytes(disk.total)}</Text></> : <Text style={s.muted}>Android에서 저장공간 수치를 확인할 수 있어요.</Text>}</Card>
       <Text style={s.muted}>실시간 메모리 사용률, CPU·GPU와 온도는 Android 전용 앱의 지원 범위를 따릅니다.</Text>
     </>
   );
