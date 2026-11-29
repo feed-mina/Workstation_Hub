@@ -13,6 +13,7 @@ static class ProjectSkillTests {
     static void Throws(Action action,string message) { bool failed=false;try{action();}catch(Exception){failed=true;}Check(failed,message); }
     [STAThread]static int Main(string[] args) {
         try {
+            if(args.Length>0 && args[0]=="app-server")return HardwareAiTests.FakeUsageServer();
             string root=args[0];Directory.CreateDirectory(root);
             string user=Path.Combine(root,"fake-user"),repo=Path.Combine(root,"repo"),nested=Path.Combine(repo,"src","nested"),other=Path.Combine(root,"other-project");
             Directory.CreateDirectory(Path.Combine(repo,".git"));Directory.CreateDirectory(nested);Directory.CreateDirectory(other);

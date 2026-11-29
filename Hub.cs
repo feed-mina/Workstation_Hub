@@ -31,6 +31,7 @@ namespace MinaDesk {
         readonly WorkHistory history;
         readonly Timer historyTimer=new Timer{Interval=5000};
         readonly Timer projectSyncTimer=new Timer{Interval=60000};
+        readonly Timer usageTimer=new Timer{Interval=10000};
         WorkEntry[] sharedHistory=new WorkEntry[0];
         string publishedId, historyStatus="이 PC", historyError;
         bool historySyncing;
@@ -38,7 +39,8 @@ namespace MinaDesk {
         readonly HashSet<string> active=new HashSet<string>();
         readonly Dictionary<string,object> studio=new Dictionary<string,object>{{"lamp",true},{"brightness",80},{"bar",true},{"kelvin",4500},{"ac",false},{"target",23},{"presence",true},{"door",false}};
         string mode="대기";bool ending;
-        string macroHandoff;
+        string macroHandoff,developerHandoff;
+        static readonly HashSet<string> ClaudeMacros=new HashSet<string>{"claude_ask","claude_continue","claude_review","claude_daily"};
         internal bool FocusEnabled {get{return active.Contains("focus");}}
         internal string HomeDashboard {get{return smart.DashboardAddress;}}
         System.Threading.Tasks.Task<CoreWebView2Environment> environment;
@@ -58,7 +60,7 @@ namespace MinaDesk {
             skills=new ProjectSkills(data,()=>{if(!ending)Broadcast();},AddLog);
             commands.ProjectFolder=()=>skills.ToolFolder;
             commands.HasProject=()=>skills.HasProject;
-            smart=new SmartHome(data,()=>{if(!ending)Broadcast();},AddLog);
+            smart=new SmartHome(data,()=>{if(!ending)Broadcast();},AddLog,()=>Config.Theme,EnvironmentTask,commands.OpenYouTube);
             developer=new DeveloperConsole(this,skills,commands);
             Chick=new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"chick.ico"));
             menu=new ContextMenuStrip{ShowCheckMargin=true,ShowImageMargin=false};
@@ -88,6 +90,7 @@ namespace MinaDesk {
             save.Tick+=(s,e)=>{save.Stop();Save();};
             sample.Tick+=(s,e)=>{DeskWindow win;if(Windows.TryGetValue("pc",out win)&&win.Ready)win.Send(telemetry.Sample());};
             gpuTimer.Tick+=(s,e)=>SampleGpu();
+            usageTimer.Tick+=(s,e)=>RefreshUsage();
             if(activate!=null){instanceTimer.Tick+=(s,e)=>{if(activate.WaitOne(0))Restore(true);};instanceTimer.Start();}
             foreach(var key in Keys)if(Config.Panels[key].Enabled)Open(key);
             AddLog("작업실","앱을 시작했습니다.");
@@ -100,8 +103,12 @@ namespace MinaDesk {
             if(Settings.IsExtension(win.Key))win.Send(new{kind="theme",theme=Config.Theme});
             else win.Send(Snapshot());
             if(win.Key=="log")SendHistory();
-            if(win.Key=="dev")win.Send(developer.Snapshot());
-            if(win.Key=="widgets")win.Send(developer.WidgetSnapshot());
+            if(win.Key=="dev"){win.Send(developer.Snapshot());DeliverDeveloper(win);}
+            if(win.Key=="widgets"){
+                win.Send(developer.WidgetSnapshot());
+                win.Send(developer.CalendarSnapshot());
+                win.Send(developer.UsageSnapshot());
+            }
             RefreshSampling();
             if(win.Key=="macro"){DeliverMacro(win);RefreshSkills();}
             else if(win.Key=="dev" && !Config.Panels["macro"].Enabled)RefreshSkills();
@@ -168,15 +175,50 @@ namespace MinaDesk {
             win.Send(new {kind="macro-handoff",view=macroHandoff});
             macroHandoff=null;
         }
+        // A Claude macro key opens the developer window, which owns the request dialog and the answer panel.
+        internal void ShowDeveloper(string handoff) {
+            developerHandoff=handoff;
+            ShowPanel("dev");
+            DeliverDeveloper(Windows["dev"]);
+        }
+        void DeliverDeveloper(DeskWindow win) {
+            if(!win.Ready || developerHandoff==null)return;
+            win.Send(new {kind="developer-quick",id=developerHandoff});
+            developerHandoff=null;
+        }
+        internal string TodayLog() {
+            if(history==null)return "(작업 기록을 읽을 수 없습니다.)";
+            var today=DateTime.Now.Date;
+            var rows=history.Snapshot().Where(row=>row.At.ToLocalTime().Date==today)
+                .Select(row=>row.At.ToLocalTime().ToString("HH:mm")+" "+row.Source+" · "+row.Detail).ToArray();
+            if(rows.Length==0)return "(오늘 허브 작업 기록이 없습니다.)";
+            var text=new System.Text.StringBuilder();
+            for(int i=rows.Length-1;i>=0 && text.Length+rows[i].Length<2800;i--)text.Insert(0,rows[i]+"\r\n");
+            return text.ToString().TrimEnd();
+        }
         internal void RefreshSampling(){
             DeskWindow win;
             commands.Sampling(!ending&&Windows.TryGetValue("macro",out win)&&win.Ready&&win.WindowState!=FormWindowState.Minimized);
+            if(WidgetsActive){if(!usageTimer.Enabled){usageTimer.Start();RefreshUsage();}}
+            else usageTimer.Stop();
             bool should=!ending&&Windows.TryGetValue("pc",out win)&&win.Ready&&win.WindowState!=FormWindowState.Minimized;
             if(should && !gpuTimer.Enabled){gpuTimer.Start();SampleGpu();}
             else if(!should)gpuTimer.Stop();
             if(should==sample.Enabled)return;
             telemetry.Reset();
             if(should){sample.Start();Windows["pc"].Send(telemetry.Sample());}else sample.Stop();
+        }
+        internal bool WidgetsActive {
+            get {DeskWindow win;return !ending&&Windows.TryGetValue("widgets",out win)&&win.Ready&&win.Visible&&win.WindowState!=FormWindowState.Minimized;}
+        }
+        async void RefreshUsage() {
+            if(!WidgetsActive)return;
+            try{await developer.RefreshUsage();}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        internal void BroadcastUsage() {
+            DeskWindow win;
+            if(!ending && Windows.TryGetValue("widgets",out win))win.Send(developer.UsageSnapshot());
         }
         async void SampleGpu(){
             if(ending||gpuReading||!gpuTimer.Enabled)return;
@@ -190,7 +232,7 @@ namespace MinaDesk {
                 if(!ending && gpuTimer.Enabled && !requested.IsDisposed)requested.Send(new {kind="gpu-sample",status="Windows GPU 카운터를 읽을 수 없습니다."});
             }finally{gpuReading=false;}
         }
-        object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
+        object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),claudeButtons=true,skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
         void Broadcast(){
             var state=Snapshot();
             foreach(var w in Windows.Values) {
@@ -299,6 +341,10 @@ namespace MinaDesk {
                 return;
             }
             string text=null;
+            if(type=="macro"&&sender.Key=="macro"&&id!=null&&ClaudeMacros.Contains(id)){
+                AddLog("매크로","Claude 버튼 · "+DeveloperResult.Limit(StringValue(msg,"label")??id,40));
+                ShowDeveloper(id.Replace('_','-'));return;
+            }
             if(type=="macro"&&sender.Key=="macro"&&MacroActions.Contains(id)){
                 if(MacroCommands.Supported.Contains(id)) {
                     text=await commands.Execute(id,sender);
@@ -309,7 +355,7 @@ namespace MinaDesk {
                 if(linked&&!Config.Panels["home"].Enabled){sender.Send(new {kind="notice",text="트레이에서 스마트홈을 먼저 켜세요."});return;}
                 if(id=="work_start"||id=="work_end"){
                     bool on=id=="work_start";mode=on?"업무":"퇴근";
-                    if(on){text=skills.StartApps();AddLog("매크로","업무 시작 · 선택한 AI 앱 열기 요청");Broadcast();sender.Send(new {kind="notice",text});return;}
+                    if(on){text=skills.StartApps(developer.WorkSite);AddLog("매크로","업무 시작 · 선택한 AI 앱 열기 요청");Broadcast();sender.Send(new {kind="notice",text});return;}
                     AddLog("매크로","퇴근 · PC 잠금 요청");
                     text=await commands.Execute("pc_lock",sender);
                     if(!ending){AddLog("PC 명령",text);Broadcast();sender.Send(new {kind="notice",text});}
@@ -333,11 +379,10 @@ namespace MinaDesk {
         }
         internal void ScheduleClose(DeskWindow w){w.BeginInvoke(new Action(()=>{if(!ending&&Windows.ContainsKey(w.Key)&&Windows[w.Key]==w)Enable(w.Key,false);}));}
         protected override void ExitThreadCore(){
-            if(!ending){ending=true;projectSyncTimer.Stop();projectSyncTimer.Dispose();historyTimer.Stop();historyTimer.Dispose();save.Stop();sample.Stop();gpuTimer.Stop();gpuTimer.Dispose();instanceTimer.Stop();Save();Tray.Visible=false;
+            if(!ending){ending=true;projectSyncTimer.Stop();projectSyncTimer.Dispose();historyTimer.Stop();historyTimer.Dispose();usageTimer.Stop();usageTimer.Dispose();save.Stop();sample.Stop();gpuTimer.Stop();gpuTimer.Dispose();instanceTimer.Stop();Save();Tray.Visible=false;
                 foreach(var w in Windows.Values.ToArray())w.Dispose();Windows.Clear();
                 developer.Dispose();skills.Dispose();smart.Dispose();commands.Dispose();Tray.Dispose();menu.Dispose();save.Dispose();sample.Dispose();instanceTimer.Dispose();Chick.Dispose();}
             base.ExitThreadCore();
         }
     }
 }
-

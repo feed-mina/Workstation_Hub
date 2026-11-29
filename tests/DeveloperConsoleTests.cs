@@ -36,14 +36,20 @@ static class DeveloperConsoleTests {
         Check(read("gh-search","program",null).rows.Single().title=="Program.cs","code search filters cross-repository matches");
         Check(read("gh-actions",null,null).rows.Single().detail.Contains("성공"),"actions from production-shaped data");
         Check(read("gh-deployments",null,null).rows.Single().detail.Contains("성공"),"deployment includes latest status");
+        var graph=github.Graph(repo,"feature/panel",token).GetAwaiter().GetResult();
+        Check(graph.graph && graph.summary.Contains("owner/sample · feature/panel"),"graph keeps the selected repository and branch");
+        Check(graph.rows.Single().title=="Merge branch" && graph.rows.Single().parents.Length==2 &&
+            graph.rows.Single().Address==repo.Url+"/commit/"+graph.rows.Single().commit,"graph keeps both parents and a scoped commit link");
         Check(transport.Routes.All(path=>path.StartsWith("repos/owner/sample",StringComparison.Ordinal)||path.StartsWith("search/code?q=repo%3Aowner%2Fsample",StringComparison.Ordinal)),"every request stays scoped");
         int requests=transport.Routes.Count;
         Reject(()=>read("gh-pr","7/commits",null),"PR number cannot change REST path");
         Reject(()=>read("gh-search","x repo:other/demo",null),"code query cannot introduce qualifiers");
         Reject(()=>read("gh-delete","7",null),"only enumerated read actions");
         Reject(()=>read("gh-compare","feature/panel",null),"same branch cannot compare");
+        Reject(()=>github.Graph(repo,"refs/../main",token).GetAwaiter().GetResult(),"invalid branch cannot change the graph request");
         Check(transport.Routes.Count==requests,"validation happens before network");
         Check(!DeveloperGitHub.GitHubUrl("https://github.com.invalid/a") && !DeveloperGitHub.GitHubUrl("https://user@github.com/a"),"GitHub result link allowlist");
+        CheckActions(repo,token);
 
         var preferences=new DeveloperPreferenceStore(folder);
         preferences.Change(v=>{v.Prompts["a/prompt-1"]="First project";v.Prompts["b/prompt-1"]="Second project";v.City="서울";});
@@ -56,6 +62,8 @@ static class DeveloperConsoleTests {
         File.WriteAllText(prefs+".bak","{ broken");
         Check(new DeveloperPreferenceStore(folder).ReadOnly,"damaged preferences are protected");
         Check(DeveloperPreferenceStore.ThreadId("codex://threads/abcdef01")=="abcdef01","Codex technical ID decoded");
+        Check(CodexLocal.ModelId("GPT-6.2 Sol")=="gpt-6.2-sol" && CodexLocal.EffortId("High")=="high" &&
+            CodexLocal.EffortId("앱 기본값")==null,"Codex run uses protocol model and effort values");
         Reject(()=>DeveloperPreferenceStore.ThreadId("codex://threads/abcdef01?prompt=x"),"pinned chat cannot add launch parameters");
         Reject(()=>DeveloperPreferenceStore.CheckWeb("web-nblog","file:///example"),"a browser shortcut cannot launch files");
         Reject(()=>DeveloperPreferenceStore.CheckWeb("web-nblog","https://user:pass@example.com/"),"a shortcut cannot retain credentials");
@@ -66,6 +74,54 @@ static class DeveloperConsoleTests {
         Reject(()=>DeveloperVerification.Plan("validate-any",folder),"arbitrary execution request rejected");
         Console.WriteLine("PASS · "+count+" developer console checks");
         return count;
+    }
+
+    static void CheckActions(GitHubRepository repo,CancellationToken token) {
+        var fixture=new ActionsFixture();
+        const string branch="feature/panel",prompt="한국어 요청문 · 파일을 열어 주세요.";
+        Check(CodexActions.RunnerName(null,"owner")=="owner/workstation-hub-actions","default Actions repository follows the connected account");
+        var result=CodexActions.Submit(fixture,repo,branch,ActionsFixture.Runner,prompt,"GPT-6.2 Sol","High",token).GetAwaiter().GetResult();
+        var inputs=fixture.Payload["inputs"] as Dictionary<string,object>;
+        Check(GitHubValues.Text(fixture.Payload,"ref")=="main" && GitHubValues.Bool(fixture.Payload,"return_run_details"),
+            "workflow is dispatched from the private runner's default branch with run details");
+        Check(GitHubValues.Text(inputs,"target")==repo.FullName && GitHubValues.Text(inputs,"branch")==branch &&
+            GitHubValues.Text(inputs,"revision")==ActionsFixture.Revision && GitHubValues.Text(inputs,"private_repository")=="true",
+            "target repository, branch, pinned SHA and private checkout flag are passed independently");
+        Check(GitHubValues.Text(inputs,"model")=="gpt-6.2-sol" && GitHubValues.Text(inputs,"effort")=="high" &&
+            GitHubValues.Text(inputs,"prompt")==prompt,"Sol High and Unicode prompt survive the Windows GitHub encoding");
+        Check(result.rows.Single().Address=="https://github.com/"+ActionsFixture.Runner+"/actions/runs/321" && result.body==null,
+            "the run link points to the private runner without exposing the prompt in the UI result");
+        fixture.PrivateRunner=false;
+        Reject(()=>CodexActions.Submit(fixture,repo,branch,ActionsFixture.Runner,prompt,"GPT-6.2 Sol","High",token).GetAwaiter().GetResult(),
+            "public runner rejects before dispatch");
+        Check(fixture.Dispatches==1,"public runner did not receive the prompt");
+        fixture.PrivateRunner=true;fixture.DispatchStatus=0;
+        var uncertain=CodexActions.Submit(fixture,repo,branch,ActionsFixture.Runner,prompt,"GPT-6.2 Sol","High",token).GetAwaiter().GetResult();
+        Check(fixture.Dispatches==2 && uncertain.title.Contains("확인 필요") && uncertain.rows.Single().Address.EndsWith(CodexActions.Workflow),
+            "a lost response surfaces the workflow without an automatic second dispatch");
+    }
+
+    sealed class ActionsFixture : IGitHubApi {
+        internal const string Runner="owner/private-actions",Revision="1234567890abcdef1234567890abcdef12345678";
+        internal bool PrivateRunner=true;
+        internal int Dispatches,DispatchStatus=200;
+        internal Dictionary<string,object> Payload;
+        public Task<GitHubResponse> Send(string path,string method,object body,CancellationToken token) {
+            GitHubResponse response;
+            if(path=="repos/"+Runner && method=="GET")
+                response=new GitHubResponse{Status=200,Json=LocalData.Encode(new{id=7,name="private-actions",full_name=Runner,
+                    html_url="https://github.com/"+Runner,@private=PrivateRunner,default_branch="main"})};
+            else if(path=="repos/owner/sample/branches/feature%2Fpanel" && method=="GET")
+                response=new GitHubResponse{Status=200,Json=LocalData.Encode(new{name="feature/panel",commit=new{sha=Revision}})};
+            else if(path=="repos/"+Runner+"/actions/workflows/"+CodexActions.Workflow+"/dispatches" && method=="POST") {
+                Dispatches++;
+                string encoded=GitHubProjects.EncodeRequest(body);
+                if(encoded.Any(c=>c>127))throw new Exception("GitHub transport request is not ASCII-safe JSON");
+                Payload=LocalData.Decode<Dictionary<string,object>>(encoded);
+                response=new GitHubResponse{Status=DispatchStatus,Json="{\"workflow_run_id\":321}"};
+            }else throw new Exception("Unexpected Actions route "+method+" "+path);
+            return Task.FromResult(response);
+        }
     }
 
     sealed class Fixture : IGitHubApi {
@@ -84,6 +140,9 @@ static class DeveloperConsoleTests {
             else if(path.StartsWith(route+"/commits/"+sha+"/status?"))value=new{statuses=new[]{new{context="coverage",state="pending"}}};
             else if(path==route+"/compare/main...feature%2Fpanel")value=new{ahead_by=2,behind_by=1};
             else if(path==route+"/contents?ref=feature%2Fpanel")value=new[]{new{path="README.md",type="file",html_url=url+"/blob/feature/panel/README.md"}};
+            else if(path==route+"/commits?per_page=30&sha=feature%2Fpanel")value=new[]{new{sha,
+                commit=new{message="Merge branch\n\nDetails",committer=new{date="2026-11-28T02:43:06Z"}},
+                parents=new[]{new{sha="12abcdef1234567890abcdef1234567890abcdef"},new{sha="34abcdef1234567890abcdef1234567890abcdef"}}}};
             else if(path.StartsWith("search/code?q="))value=new{items=new[]{
                 new{path="Program.cs",html_url=url+"/blob/main/Program.cs",repository=new{full_name="owner/sample"}},
                 new{path="Foreign.cs",html_url="https://github.com/other/demo/blob/main/Foreign.cs",repository=new{full_name="other/demo"}}

@@ -9,8 +9,10 @@ class Element {
  append(...children){this.children.push(...children);}
  replaceChildren(...children){this.children=children;}
  setAttribute(key,value){this.attributes[key]=value;}
+ removeAttribute(key){delete this.attributes[key];}
  addEventListener(){}
  querySelectorAll(tag){return this.children.flatMap(c=>[...(c.tag===tag?[c]:[]),...c.querySelectorAll(tag)]);}
+ querySelector(tag){return this.querySelectorAll(tag)[0]??null;}
  get options(){return this.children;}
  get text(){return this.textContent+' '+this.children.map(c=>c.text).join(' ');}
  focus(){this.focused=true;}
@@ -35,7 +37,7 @@ const skills={readOnly:true,startAppsEditable:true,busy:false,loading:false,sele
  window.projectSkills.render(desktop);assert.equal(get('start-apps').disabled,true,'desktop read-only behavior preserved');
  window.projectSkills.render({...desktop,readOnly:false});assert.equal(get('start-apps').disabled,false);
 }
-const developer={kind:'developer-state',scope:'phone',project:null,projects:[],account:null,projectBusy:false,projectStatus:'phone',readOnly:false,shareReady:false,branch:null,defaultBranch:null,branches:[],branchBusy:false,needBranches:false,model:'앱 기본 모델',effort:'앱 기본값',models:['앱 기본 모델'],efforts:['앱 기본값'],prompts:['','',''],threads:['',''],requests:{},catalog:[],links:[],folders:[],layout:'original',theme:'green',enabled:{},running:false,verifying:false,focus:false,supportedCards:['model','effort','codex-new','web-chatgpt']};
+const developer={kind:'developer-state',desktop:false,scope:'phone',project:null,projects:[],account:null,projectBusy:false,projectStatus:'phone',readOnly:false,shareReady:false,branch:null,defaultBranch:null,branches:[],branchBusy:false,needBranches:false,model:'앱 기본 모델',effort:'앱 기본값',models:['앱 기본 모델','GPT-6.2 Sol'],efforts:['앱 기본값','높음'],prompts:['','',''],threads:['',''],requests:{},catalog:[],links:[],folders:[],layout:'original',theme:'green',enabled:{},running:false,verifying:false,focus:false,supportedCards:['execution','codex-compose','web-chatgpt']};
 {
  const {window,context,get,events}=environment();
  get('dev-location').append(new Element('option'),new Element('option'),new Element('option'));
@@ -51,9 +53,15 @@ const developer={kind:'developer-state',scope:'phone',project:null,projects:[],a
    assert.ok(!get('dev-dialog').open,'unsupported cards must not enter a desktop-only dialog');
   }
  }
- get('dev-tabs').children[0].onclick();get('dev-cards').children.find(card=>card.dataset.card==='model').onclick();
- assert.equal(get('dev-dialog').open,true,'supported model selection still opens');get('dev-dialog').close();
- const {supportedCards,...desktop}=developer;window.developerView.receive(desktop);
+ get('dev-tabs').children[0].onclick();get('dev-cards').children.find(card=>card.dataset.card==='execution').onclick();
+ assert.equal(get('dev-dialog').open,true,'supported model and effort settings still open');
+ const [model,effort]=get('dev-dialog-content').querySelectorAll('select');
+ assert.equal(get('dev-dialog-content').querySelector('input'),null,'Android does not show the Windows Actions repository field');
+ model.value='GPT-6.2 Sol';effort.value='높음';
+ get('dev-dialog-actions').children.find(button=>button.textContent==='저장').onclick();
+ assert.equal(events.at(-1).id,'execution');assert.equal(events.at(-1).value,model.value);assert.equal(events.at(-1).effort,effort.value);
+ const {supportedCards,...desktop}=developer;window.developerView.receive({...desktop,desktop:true});
+ get('dev-tabs').children.find(tab=>tab.textContent==='GitHub').onclick();
  const before=events.length;get('dev-cards').children.find(card=>card.dataset.card==='project').onclick();
  assert.equal(events.length,before,'desktop project card retains its original local selector behavior');assert.equal(get('dev-project').focused,true);
 }

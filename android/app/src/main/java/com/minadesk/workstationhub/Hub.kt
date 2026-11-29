@@ -38,7 +38,7 @@ internal class Hub(private val app: Application) {
         private val HELP_CARDS = setOf("codex-palette", "codex-previous", "codex-next", "codex-find-chat", "codex-find-file", "codex-file-tree")
         private val PHONE_CARDS = (DRAFT_CARDS - "codex-skill-use") + HELP_CARDS +
             DeveloperPreferences.BUILT_IN_LINKS.keys.filter { it.startsWith("web-") } + DeveloperPreferences.LINK_NAMES.keys +
-            setOf("model", "effort", "codex-model-comparison", "codex-recent-1", "codex-recent-2", "codex-settings", "tool-focus", "tool-accounts")
+            setOf("execution", "model", "effort", "codex-model-comparison", "codex-recent-1", "codex-recent-2", "codex-settings", "tool-focus", "tool-accounts")
         private val CARD_LABELS = mapOf(
             "project" to "프로젝트", "open-projects" to "프로젝트 목록", "open-project-settings" to "프로젝트 설정", "codex-skills" to "스킬 목록",
             "validate-types" to "타입 검사", "validate-test" to "테스트", "validate-build" to "빌드", "validate-all" to "전체 검증",
@@ -174,7 +174,7 @@ internal class Hub(private val app: Application) {
             sender.key == "dev" && (type == "developer-ai" || type == "developer-models") -> handleUtility(sender, type, id, msg.text("provider"))
             type == "developer-show" && sender.key == "macro" -> host?.showPanel("dev")
             sender.key == "dev" && type == "developer-run" -> handleRun(sender, id, msg.text("value"))
-            sender.key == "dev" && type == "developer-choose" -> handleChoose(sender, id, msg.text("value"))
+            sender.key == "dev" && type == "developer-choose" -> handleChoose(sender, id, msg.text("value"), msg.text("effort"))
             sender.key == "dev" && type == "developer-result-open" -> {
                 val index = msg.text("index")?.toIntOrNull()
                 val url = index?.let { lastResultUrls.getOrNull(it) }
@@ -259,7 +259,7 @@ internal class Hub(private val app: Application) {
 
     // ── 개발자 컨트롤 ──────────────────────────────────────────────────────
     private fun developerSnapshot(): JSONObject = obj(
-        "kind" to "developer-state", "scope" to developerScope, "supportedCards" to PHONE_CARDS.toList(), "project" to null, "projects" to emptyList<Any>(), "account" to null,
+        "kind" to "developer-state", "desktop" to false, "scope" to developerScope, "supportedCards" to PHONE_CARDS.toList(), "project" to null, "projects" to emptyList<Any>(), "account" to null,
         "projectBusy" to false, "projectStatus" to "휴대폰은 PC 의 프로젝트와 GitHub 조회를 대신하지 않습니다. 웹앱·Codex 요청 복사·테마는 사용할 수 있습니다.",
         "readOnly" to false, "shareReady" to false, "branch" to null, "defaultBranch" to null, "branches" to emptyList<Any>(), "branchBusy" to false,
         "needBranches" to false, "branchError" to null, "activePr" to null, "model" to developer.model, "effort" to developer.effort,
@@ -313,7 +313,7 @@ internal class Hub(private val app: Application) {
         }
     }
 
-    private fun handleChoose(sender: PanelView, id: String?, value: String?) {
+    private fun handleChoose(sender: PanelView, id: String?, value: String?, effort: String?) {
         when {
             id == null -> return
             id == "theme" -> value?.let { changeTheme(it) }
@@ -322,6 +322,7 @@ internal class Hub(private val app: Application) {
             id == "layout" -> { notice(sender, "창 배치는 Windows 허브 전용입니다."); sender.send(developerSnapshot()) }
             id == "model" -> { developer.setModel(value); broadcastDeveloper() }
             id == "effort" -> { developer.setEffort(value); broadcastDeveloper() }
+            id == "execution" -> { developer.setExecution(value, effort); broadcastDeveloper() }
             id in DeveloperPreferences.LINK_NAMES -> {
                 try { developer.setWebAddress(id, value); notice(sender, (DeveloperPreferences.LINK_NAMES[id] ?: id) + " 주소를 저장했습니다.") }
                 catch (e: IllegalArgumentException) { notice(sender, e.message ?: "주소를 저장하지 못했습니다.") }

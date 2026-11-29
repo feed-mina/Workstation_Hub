@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Drawing;
+using Microsoft.Web.WebView2.Core;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -11,6 +13,7 @@ namespace MinaDesk {
         readonly string configFile;
         readonly Action changed;
         readonly Action<string,string> log;
+        readonly Func<string> theme;
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer { Interval=6000 };
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly YouTubeArchive youtube=new YouTubeArchive();
@@ -18,6 +21,14 @@ namespace MinaDesk {
         ArchiveEngine archive;
         SmartSettings config;
         bool polling,configuring,disposed,executing;
+        Form settingsOwner;
+        readonly Func<Task<CoreWebView2Environment>> environment;
+        readonly Action<string> openYouTube;
+        YouTubePlayerWindow player;
+        RoomBinding speakerRoom;
+        DateTime speakerRequested;
+        string speakerBaseline, speakerState, speakerTitle;
+        bool speakerStarted, speakerStopping;
         string error="";
         internal string DashboardAddress {
             get {
@@ -25,8 +36,9 @@ namespace MinaDesk {
                 catch(ArgumentException){return null;}catch(UriFormatException){return null;}
             }
         }
-        internal SmartHome(string data,Action stateChanged,Action<string,string> writeLog) {
-            changed=stateChanged;log=writeLog;configFile=Path.Combine(data,"smart-home.json");
+        internal SmartHome(string data,Action stateChanged,Action<string,string> writeLog,Func<string> currentTheme,Func<Task<CoreWebView2Environment>> environment,Action<string> openYouTube) {
+            this.environment=environment;this.openYouTube=openYouTube;
+            changed=stateChanged;log=writeLog;theme=currentTheme;configFile=Path.Combine(data,"smart-home.json");
             try { config=LocalData.Read(configFile,()=>SmartSettings.New(data)); }
             catch { config=SmartSettings.New(data);error="스마트홈 설정을 읽지 못했습니다. 설정을 확인하세요."; }
             try { archive=new ArchiveEngine(data,()=>config,changed,Save,message=>log("영상 보관",message),youtube); }
@@ -35,65 +47,114 @@ namespace MinaDesk {
         }
         void Save() { LocalData.Write(configFile,config); }
         async Task Tick() {
-            if(disposed||configuring||polling)return;
+            if(disposed||configuring||polling||executing)return;
             polling=true;
             try {
                 var current=ha;var configuration=config;
                 await current.Refresh(configuration,stop.Token);
                 if(disposed || current!=ha || configuring)return;
+                UpdateSpeaker();
+                if(settingsOwner!=null || executing)return;
                 if(config.CaptureCamera && archive!=null) {
                     foreach(var room in config.Rooms.Where(r=>!String.IsNullOrEmpty(r.Camera))) {
+                        if(settingsOwner!=null || executing)return;
                         try { await archive.Capture(room.Id,await ha.Camera(config,room.Camera,stop.Token),DateTime.UtcNow,stop.Token); }
                         catch(OperationCanceledException) { throw; }
                         catch { error="카메라 사진 수집에 빈 구간이 생겼습니다. 연결 상태를 확인하세요."; }
                     }
                 }
-                if(archive!=null) {
+                if(archive!=null && settingsOwner==null && !executing) {
                     // A long render/upload must not stop HA state refresh or the independent capture timer.
                     var work=archive.Tick();
                     if(work.IsCompleted)await work;
                 }
             } catch(OperationCanceledException) {}
             catch { error="스마트홈 연결과 영상 설정을 확인하세요."; }
-            finally { polling=false;if(!disposed)changed(); }
+            finally { polling=false;if(!disposed) { changed();OpenPendingSettings(); } }
         }
         internal object Snapshot() {
             return new {
                 status=ha.Status,updatedUtc=ha.UpdatedUtc.HasValue?ha.UpdatedUtc.Value.ToString("o"):null,error,
                 connected=ha.UpdatedUtc.HasValue,busy=executing,archive=archive==null?null:archive.Snapshot(),
-                watch=config.WatchFolder,daily=config.DailyJobs,autoUpload=config.AutoUpload,capture=config.CaptureCamera,
+                watch=config.WatchFolder,daily=config.DailyJobs,autoUpload=config.AutoUpload,capture=config.CaptureCamera,videoMode=config.VideoMode,
                 youtubeConnected=!String.IsNullOrEmpty(config.OAuthTokensProtected),
+                playback=player!=null?new {mode="video",state=player.PlaybackState,title=player.CurrentTitle,room=(string)null}:
+                    speakerRoom!=null?new {mode="speaker",state=speakerState,title=speakerTitle,room=speakerRoom.Name}:null,
+                stopPlayback=player!=null || speakerRoom!=null && ha.CanStopMusic(speakerRoom.Speaker),
                 rooms=config.Rooms.Select(r=>new {
                     id=r.Id,name=r.Name,vacuum=ha.View(r.Vacuum),speaker=ha.View(r.Speaker),window=ha.View(r.Window),dryer=ha.View(r.Dryer),camera=ha.View(r.Camera),
+                    lamp=ha.LampView(r.Lamp),ac=ha.ClimateView(r.Climate),cameraPreview=!String.IsNullOrEmpty(r.Camera),
                     start=ha.Can(r.Vacuum,8192),pause=ha.Can(r.Vacuum,4),home=ha.Can(r.Vacuum,16),roomClean=ha.ScriptReady(r.CleanScript),
-                    classic=ha.Can(r.Speaker,512)&&ha.Services.Contains("music_assistant.play_media")&&!String.IsNullOrEmpty(r.Classic),
-                    pop=ha.Can(r.Speaker,512)&&ha.Services.Contains("music_assistant.play_media")&&!String.IsNullOrEmpty(r.Pop),stopMusic=ha.Can(r.Speaker,4096)
+                    playMusic=ha.CanPlayMusic(r.Speaker) && ha.CanStopMusic(r.Speaker),
+                    youtubeSources=YouTubeSource.ForRoom(r).Select(link=> {
+                        string video,list,type;
+                        return new {id=link.Id,name=link.Name,video=link.TryVideo(out video,out list),
+                            audio=link.MusicAddress(link.Id.StartsWith("legacy-",StringComparison.Ordinal),out type)!=null};
+                    }).ToArray()
                 }).ToArray()
             };
         }
         internal void Configure(Form owner) {
-            if(configuring || executing)return;
-            if(polling) { MessageBox.Show(owner,"기기 상태 확인이 끝난 뒤 설정을 다시 열어 주세요.","연결 확인 중");return; }
+            if(disposed || configuring || owner.IsDisposed)return;
+            if(polling || executing) { settingsOwner=owner;return; }
             if(archive!=null && archive.Busy) { MessageBox.Show(owner,"영상 작업이 끝난 뒤 설정을 바꿔 주세요.","영상 작업 중");return; }
             configuring=true;
             try {
-                using(var dialog=new SmartSettingsDialog(config,youtube)) {
+                using(var dialog=new SmartSettingsDialog(owner,config,youtube,theme(),ha)) {
                     if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
-                    LocalData.Write(configFile,dialog.Value);config=dialog.Value;
+                    LocalData.Write(configFile,dialog.Value);
+                    if(config.HaAddress!=dialog.Value.HaAddress)ClearSpeaker();
+                    config=dialog.Value;
                     var previous=ha;ha=new HomeAssistantClient();previous.Dispose();error="";
                 }
             } catch(Exception ex) { MessageBox.Show(owner,ex.Message,"스마트홈 설정"); }
             finally { configuring=false;if(!disposed)changed(); }
         }
+        void OpenPendingSettings() {
+            if(polling || executing || settingsOwner==null)return;
+            var owner=settingsOwner;settingsOwner=null;
+            if(owner.IsDisposed || !owner.IsHandleCreated)return;
+            owner.BeginInvoke(new Action(()=>Configure(owner)));
+        }
         internal async Task<string> Execute(Form owner,string action,string roomId,string id) {
+            if(action=="camera-shot")return await TakeRoomPicture((DeskWindow)owner,roomId,id);
             if(configuring || executing)throw new InvalidOperationException("현재 요청을 마친 뒤 다시 눌러 주세요.");
             executing=true;changed();
             try { return await ExecuteOne(owner,action,roomId,id); }
-            finally { executing=false;if(!disposed)changed(); }
+            finally { executing=false;if(!disposed) { changed();OpenPendingSettings(); } }
+        }
+        async Task<string> TakeRoomPicture(DeskWindow owner,string roomId,string requestId) {
+            string image=null,failure=null;
+            bool started=false;
+            try {
+                if(configuring || executing)throw new InvalidOperationException("현재 요청을 마친 뒤 다시 눌러 주세요.");
+                var room=config.Rooms.FirstOrDefault(r=>r.Id==roomId);
+                if(room==null)throw new InvalidOperationException("선택한 방의 CCTV 연결을 확인하세요.");
+                executing=true;started=true;changed();
+                using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)) {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                    // Keep base64 and its message envelope within the WebView serializer limit.
+                    byte[] photo=await ha.Camera(config,room.Camera,timeout.Token,1400*1024);
+                    string format=photo.Length>3 && photo[0]==0xff && photo[1]==0xd8 && photo[2]==0xff?"jpeg":
+                        photo.Length>8 && photo.Take(8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})?"png":null;
+                    if(format==null)throw new IOException("CCTV가 JPEG 또는 PNG 사진을 반환하지 않았습니다.");
+                    image="data:image/"+format+";base64,"+Convert.ToBase64String(photo);
+                }
+            } catch(OperationCanceledException) { failure="CCTV 응답이 늦습니다. 연결을 확인해 주세요."; }
+            catch(Exception ex) { failure=ex is System.Net.Http.HttpRequestException?"CCTV에서 사진을 가져올 수 없습니다.":ex.Message; }
+            finally {
+                if(started) {
+                    executing=false;
+                    if(!disposed) { changed();OpenPendingSettings(); }
+                }
+            }
+            if(!disposed && !owner.IsDisposed)owner.Send(new {kind="room-camera",roomId,requestId,image,error=failure});
+            return failure??"CCTV 현재 사진을 불러왔습니다.";
         }
         async Task<string> ExecuteOne(Form owner,string action,string roomId,string id) {
             var room=config.Rooms.FirstOrDefault(r=>r.Id==roomId);
             if(room==null)throw new InvalidOperationException("설정에서 방을 선택하세요.");
+            if(action!=null && action.StartsWith("youtube-",StringComparison.Ordinal))return await ExecuteYouTube(owner,room,action,id);
             if(new[]{"import","date","prepare","prepare-extra","retry","upload","resolve-upload","open-job"}.Contains(action) && archive==null)throw new IOException(error);
             if(new[]{"retry","upload","resolve-upload","open-job","prepare-extra"}.Contains(action) && !archive.Jobs.Any(j=>j.Id==id && j.RoomId==roomId))throw new ArgumentException("선택한 방의 영상 작업을 확인하세요.");
             if(action=="import") {
@@ -117,11 +178,17 @@ namespace MinaDesk {
                 return "촬영 시각 확인을 마쳤습니다.";
             }
             if(action=="prepare" || action=="prepare-extra") {
-                if(action=="prepare-extra")id=archive.Jobs.Single(j=>j.Id==id).Day;
+                bool additional=action=="prepare-extra";
+                string mode=config.VideoMode;
+                if(additional) {
+                    var existing=archive.Jobs.Single(j=>j.Id==id);
+                    id=existing.Day;mode=existing.Mode??config.VideoMode;
+                }
                 DateTime day;
                 if(!DateTime.TryParseExact(id,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out day))throw new ArgumentException("편집할 촬영 날짜를 선택하세요.");
-                if(config.VideoMode=="images10" && MessageBox.Show(owner,"수집된 사진으로 10분 영상을 만듭니다. 장면이 적거나 누락된 시간에는 같은 사진이 반복됩니다. 편집할까요?","사진 편집 확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)return "편집 취소";
-                await archive.Prepare(room.Id,id,action=="prepare-extra");return "날짜별 영상 편집을 준비했습니다.";
+                if(mode=="images10" && MessageBox.Show(owner,"수집된 사진으로 10분 영상을 만듭니다. 장면이 적거나 누락된 시간에는 같은 사진이 반복됩니다. 편집할까요?","사진 편집 확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)return "편집 취소";
+                await archive.Prepare(room.Id,id,additional,mode);
+                return mode==MediaTools.TenMinuteClips?"10분 타임랩스 편집을 준비했습니다.":"날짜별 영상 편집을 준비했습니다.";
             }
             if(action=="retry") { await archive.Retry(id);return "작업 재시도 예약됨"; }
             if(action=="resolve-upload") {
@@ -152,12 +219,146 @@ namespace MinaDesk {
                 else throw new IOException("아직 완성 영상이 없습니다.");
                 return "완성 영상 열림";
             }
-            await ha.Execute(config,room,action,stop.Token);
+            await ha.Execute(config,room,action,stop.Token,id);
             await ha.Refresh(config,stop.Token);
-            return room.Name+" · "+action+" 요청을 보냈습니다.";
+            string device=action.StartsWith("lamp-",StringComparison.Ordinal)?"책상 스탠드":action.StartsWith("cool-",StringComparison.Ordinal)?"작업실 냉방":action;
+            return room.Name+" · "+device+" 요청을 보냈습니다.";
         }
+        async Task<string> ExecuteYouTube(Form owner,RoomBinding room,string action,string id) {
+            if(action=="youtube-library") {
+                openYouTube(YouTubeSource.LibraryAddress);
+                return "유튜브 보관함을 열었습니다. 원하는 영상이나 재생목록의 주소를 복사해 주세요.";
+            }
+            var links=YouTubeSource.ForRoom(room).ToList();
+            if(action=="youtube-add") {
+                using(var dialog=new Form {Text="유튜브 링크 연결",ClientSize=new Size(570,220),
+                    FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false}) {
+                    var hint=new Label {Text="유튜브 영상·재생목록 주소를 붙여 넣으세요. 스피커는 YouTube Music 주소나 Music Assistant의 곡·재생목록 주소를 사용합니다.",
+                        Dock=DockStyle.Top,Height=50,Padding=new Padding(7,6,7,0)};
+                    var address=new TextBox {Dock=DockStyle.Top,MaxLength=2048,AccessibleName="영상 또는 재생목록 주소"};
+                    var nameLabel=new Label {Text="목록에서 볼 이름 (선택)",Dock=DockStyle.Top,Height=29,Padding=new Padding(7,6,0,0)};
+                    var name=new TextBox {Dock=DockStyle.Top,MaxLength=100,AccessibleName="목록에서 볼 이름"};
+                    var detail=new Label {Dock=DockStyle.Fill,Padding=new Padding(7,8,7,0),ForeColor=Color.DarkRed};
+                    var save=new Button {Text="링크 연결",Dock=DockStyle.Bottom,Height=34};
+                    save.Click+=(sender,args)=> {
+                        try {
+                            string normalized=YouTubeSource.Normalize(address.Text);
+                            if(links.Any(link=>link.Address==normalized))throw new ArgumentException("이미 이 방에 연결한 주소입니다.");
+                            if(links.Count>=50)throw new ArgumentException("한 방에 링크 50개까지 연결할 수 있어요.");
+                            var entry=new YouTubeSource {Id=Guid.NewGuid().ToString("N"),Address=normalized,Name=name.Text.Trim()};
+                            if(entry.Name.Length==0)entry.Name=entry.DefaultName();
+                            links.Add(entry);
+                            try {SaveSources(room,links);}
+                            catch {links.Remove(entry);throw;}
+                            dialog.DialogResult=DialogResult.OK;
+                        } catch(Exception ex) {detail.Text=ex.Message;}
+                    };
+                    dialog.AcceptButton=save;
+                    dialog.Controls.Add(detail);dialog.Controls.Add(save);dialog.Controls.Add(name);dialog.Controls.Add(nameLabel);dialog.Controls.Add(address);dialog.Controls.Add(hint);
+                    dialog.ActiveControl=address;
+                    return dialog.ShowDialog(owner)==DialogResult.OK?"유튜브 링크를 연결했습니다.":"링크 연결 취소";
+                }
+            }
+            if(action=="youtube-stop") {
+                if(player!=null){player.Close();return "작은 창 재생을 정지했습니다.";}
+                return await StopSpeaker()?"스피커 재생을 정지했습니다.":"스피커 정지 상태를 확인하고 있습니다.";
+            }
+            var source=links.FirstOrDefault(link=>link.Id==id);
+            if(source==null)throw new ArgumentException("먼저 재생할 링크를 선택하세요.");
+            if(action=="youtube-remove") {
+                if(MessageBox.Show(owner,"선택한 링크를 이 방의 목록에서 제거할까요?","유튜브 링크 제거",MessageBoxButtons.YesNo)!=DialogResult.Yes)
+                    return "링크 제거 취소";
+                links.Remove(source);SaveSources(room,links);return "선택한 링크를 제거했습니다.";
+            }
+            string video,list,type;
+            if(action=="youtube-video") {
+                if(!source.TryVideo(out video,out list))throw new ArgumentException("작은 창에서 열 수 있는 유튜브 주소를 선택하세요.");
+                if(speakerRoom!=null && !await StopSpeaker())return "스피커가 정지한 뒤 작은 창을 다시 눌러 주세요.";
+                if(player!=null)player.Close();
+                var window=new YouTubePlayerWindow(source,environment,openYouTube,()=>{if(!disposed)changed();});
+                player=window;
+                window.FormClosed+=(sender,args)=> {
+                    if(player==window)player=null;
+                    if(!disposed)changed();
+                };
+                window.Show();
+                return "유튜브 작은 창을 열었습니다.";
+            }
+            if(action=="youtube-audio") {
+                string address=source.MusicAddress(source.Id.StartsWith("legacy-",StringComparison.Ordinal),out type);
+                if(address==null)throw new ArgumentException("스피커에서는 YouTube Music에 있는 곡이나 Music Assistant의 재생목록을 선택하세요.");
+                await WaitForPoll();
+                if(!ha.CanPlayMusic(room.Speaker) || !ha.CanStopMusic(room.Speaker))
+                    throw new InvalidOperationException("구글 스피커의 재생과 정지 기능을 연결 설정에서 확인하세요.");
+                if(speakerRoom!=null && (speakerStopping || speakerRoom.Speaker!=room.Speaker) && !await StopSpeaker())
+                    return "이전 스피커가 정지한 뒤 다시 눌러 주세요.";
+                if(player!=null)player.Close();
+                speakerBaseline=ha.Find(room.Speaker).MediaRevision;
+                speakerRoom=room;speakerRequested=DateTime.UtcNow;speakerStarted=false;speakerStopping=false;
+                speakerState="스피커 재생 확인 중";speakerTitle=null;
+                try {await ha.PlayMusic(config,room.Speaker,address,type,stop.Token);}
+                catch {speakerState="스피커 재생 응답을 확인해 주세요.";throw;}
+                await ha.Refresh(config,stop.Token);
+                UpdateSpeaker();
+                return "구글 스피커에 재생을 요청했습니다. 제목은 실제 재생을 확인한 뒤 표시됩니다.";
+            }
+            throw new ArgumentException("지원하지 않는 유튜브 명령입니다.");
+        }
+
+        void SaveSources(RoomBinding room,System.Collections.Generic.List<YouTubeSource> links) {
+            var previous=room.YouTubeSources;
+            room.YouTubeSources=links;
+            try {Save();}
+            catch {room.YouTubeSources=previous;throw;}
+        }
+
+        async Task WaitForPoll() {
+            while(polling)await Task.Delay(50,stop.Token);
+        }
+
+        async Task<bool> StopSpeaker() {
+            if(speakerRoom==null)return true;
+            await WaitForPoll();
+            if(speakerRoom==null)return true;
+            if(!ha.CanStopMusic(speakerRoom.Speaker))
+                throw new InvalidOperationException("스피커가 다시 연결되면 정지할 수 있습니다.");
+            await ha.Execute(config,speakerRoom,"music-stop",stop.Token);
+            speakerStopping=true;speakerState="스피커 정지 확인 중";speakerTitle=null;
+            await ha.Refresh(config,stop.Token);
+            UpdateSpeaker();
+            return speakerRoom==null;
+        }
+
+        void UpdateSpeaker() {
+            if(speakerRoom==null)return;
+            var speaker=ha.Find(speakerRoom.Speaker);
+            if(!ha.UpdatedUtc.HasValue || speaker==null || !speaker.Available) {
+                speakerState="스피커 연결 확인 필요";speakerTitle=null;return;
+            }
+            bool inactive=speaker.State=="idle" || speaker.State=="off" || speaker.State=="standby";
+            if(speakerStopping) {
+                if(inactive || speaker.State=="paused")ClearSpeaker();
+                else speakerState="스피커 정지 확인 중";
+                return;
+            }
+            bool hasMedia=speaker.State=="playing" || speaker.State=="paused";
+            if(!speakerStarted && hasMedia && speaker.MediaRevision!=speakerBaseline)speakerStarted=true;
+            if(speakerStarted && inactive){ClearSpeaker();return;}
+            if(speakerStarted && hasMedia) {
+                speakerState=speaker.State=="playing"?"재생 중":"일시정지";
+                speakerTitle=speaker.MediaTitle;
+                return;
+            }
+            speakerState=DateTime.UtcNow-speakerRequested<TimeSpan.FromSeconds(18)?"스피커 재생 확인 중":"Music Assistant의 곡과 스피커 연결을 확인하세요.";
+            speakerTitle=null;
+        }
+
+        void ClearSpeaker() {
+            speakerRoom=null;speakerTitle=null;speakerState=null;speakerBaseline=null;speakerStarted=false;speakerStopping=false;
+        }
+
         public void Dispose() {
-            disposed=true;timer.Dispose();stop.Cancel();ha.Dispose();if(archive!=null)archive.Dispose();youtube.Dispose();
+            disposed=true;if(player!=null)player.Close();timer.Dispose();stop.Cancel();ha.Dispose();if(archive!=null)archive.Dispose();youtube.Dispose();
         }
     }
 }

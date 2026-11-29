@@ -10,7 +10,9 @@ const definitions=[
  ['work_start','업무 시작','work-cycle · AI','rocket'],['work_end','퇴근 · 잠금','PC 잠금','moon'],['volume_mute','볼륨 음소거','PC 소리','volume-x'],['vscode','VS Code','프로젝트','code-2'],
  ['terminal','터미널','Git Bash','terminal-square'],['record','녹화 시작','OBS','video'],['media','재생 / 정지','미디어','play'],['screenshot','스크린샷','화면','camera'],
  ['focus','집중 표시','허브 표시만','bell-off'],['skills','스킬','프로젝트별 등록','code-2'],['pc_lock','PC 잠금','Windows','lock'],
- ['youtube_upload','유튜브 업로드','업로드 계정 연결','upload'],['naver_blog_upload','네이버 블로그 업로드','글쓰기 계정 연결','notebook-pen']
+ ['youtube_upload','유튜브 업로드','업로드 계정 연결','upload'],['naver_blog_upload','네이버 블로그 업로드','글쓰기 계정 연결','notebook-pen'],
+ ['claude_ask','클로드에게 묻기','읽기만 · 답 받기','rocket'],['claude_continue','이어서 하기','마지막 Claude 대화','terminal-square'],
+ ['claude_review','변경 검토','Claude가 변경 읽기','code-2'],['claude_daily','오늘 기록 정리','퇴근 전 요약 초안','notebook-pen']
 ];
 const labels=new Map();let editing=false,selected=null,model=null,noticeTimer,chartHistory=[],lastLogId=0;
 function announce(text){$('notice').textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').textContent='',6500);}
@@ -26,6 +28,7 @@ function setupKeys(){
  for(const [id,original,hint,icon] of definitions){
    labels.set(id,typeof cache[id]==='string'&&cache[id].trim()?cache[id].slice(0,24):original);
    const b=document.createElement('button');b.className='key';b.dataset.key=id;
+   if(id.startsWith('claude_'))b.hidden=true;
    const title=document.createElement('b'),sub=document.createElement('small');title.textContent=labels.get(id);sub.textContent=hint;b.append(glyph(icon),title,sub);
    b.onclick=()=>{press(b);if(editing){selected=id;$('key-name').value=labels.get(id);$('editor').showModal();$('key-name').select();}else if(id==='skills')window.projectSkills.open();else send('macro',{id,label:labels.get(id)})};
    if(id==='work_start'){
@@ -53,6 +56,7 @@ function paint(state){
    for(const b of $('keys').querySelectorAll('.key')){
      const id=b.dataset.key,active=lit.has(id);
      b.classList.toggle('on',active);
+     if(id.startsWith('claude_'))b.hidden=state.claudeButtons!==true;
      if(['work_start','work_end','volume_mute','record','focus','light_toggle','ac_toggle'].includes(id))b.setAttribute('aria-pressed',String(active));
      b.disabled=!editing&&(busy.has(id)||(id==='work_end'&&busy.has('pc_lock'))||(!state.enabled.home&&['light_toggle','ac_toggle'].includes(id)));
      b.setAttribute('aria-busy',String(busy.has(id)));
@@ -70,19 +74,55 @@ function paint(state){
  }
  if(key==='home'){
    if(window.smartHomeView)window.smartHomeView.render(state.smart);
-   for(const b of document.querySelectorAll('[data-home]')){const id=b.dataset.home;b.setAttribute('aria-pressed',String(h[id]));b.textContent=id==='presence'?(h.presence?'재실':'부재'):id==='door'?(h.door?'방문 열림':'방문 닫힘'):(h[id]?'켜짐':'꺼짐');}
-   $('brightness').value=h.lamp?h.brightness:0;$('lamp-pct').textContent='밝기 '+$('brightness').value+'%';$('target').textContent=h.target+'°C';
-   for(const b of document.querySelectorAll('[data-k]'))b.setAttribute('aria-pressed',String(h.bar&&h.kelvin===Number(b.dataset.k)));
+   paintHome(h);
    if(window.roomView)window.roomView.sync();
  }
 }
+function paintHome(h){
+ const smart=window.smartHomeView,room=smart.currentRoom(),lamp=room?.lamp,ac=room?.ac,busy=smart.busy();
+ for(const b of document.querySelectorAll('[data-home]')){
+   const id=b.dataset.home,device=id==='lamp'?lamp:id==='ac'?ac:null;
+   const on=device?device.state===(id==='lamp'?'on':'cool'):h[id];
+   b.disabled=!!device&&(!device.canToggle||busy);
+   b.setAttribute('aria-pressed',String(on));
+   b.textContent=device&&!device.available?'확인 불가':id==='ac'&&ac?.state&&ac.state!=='off'&&!on?'다른 모드':
+     id==='presence'?(on?'재실':'부재'):id==='door'?(on?'방문 열림':'방문 닫힘'):(on?'켜짐':'꺼짐');
+ }
+ const brightness=$('brightness'),level=lamp?lamp.value:(h.lamp?h.brightness:0);
+ if(document.activeElement!==brightness||brightness.disabled)brightness.value=level??0;
+ brightness.disabled=!!lamp&&(!lamp.canAdjust||busy);
+ $('lamp-pct').textContent=level==null?'밝기 확인 불가':'밝기 '+brightness.value+'%';
+ $('lamp-source').textContent=lamp?'Home Assistant · '+lamp.name:'시연';
+ $('target').textContent=ac?(ac.value==null?'—':ac.value.toLocaleString('ko-KR')):h.target+'°C';
+ $('ac-source').textContent=ac?'Home Assistant · '+ac.name:'시연';
+ $('cool-down').disabled=ac?busy||!ac.canAdjust||ac.value<=ac.min:h.target<=18;
+ $('cool-up').disabled=ac?busy||!ac.canAdjust||ac.value>=ac.max:h.target>=28;
+ for(const b of document.querySelectorAll('[data-k]'))b.setAttribute('aria-pressed',String(h.bar&&h.kelvin===Number(b.dataset.k)));
+}
 function setupHome(){
- for(const b of document.querySelectorAll('[data-home]'))b.onclick=()=>{press(b);send('home',{id:b.dataset.home})};
+ const smart=window.smartHomeView;
+ for(const b of document.querySelectorAll('[data-home]'))b.onclick=()=>{
+   if(!model)return;
+   const id=b.dataset.home,room=smart.currentRoom();
+   press(b);
+   if(id==='lamp'&&room?.lamp)smart.request(room.lamp.state==='on'?'lamp-off':'lamp-on');
+   else if(id==='ac'&&room?.ac)smart.request(room.ac.state==='cool'?'cool-off':'cool-on');
+   else send('home',{id});
+ };
  for(const b of document.querySelectorAll('[data-k]'))b.onclick=()=>send('home',{id:'kelvin',value:Number(b.dataset.k)});
  $('brightness').oninput=e=>$('lamp-pct').textContent='밝기 '+e.target.value+'%';
- $('brightness').onchange=e=>send('home',{id:'brightness',value:Number(e.target.value)});
- $('cool-down').onclick=()=>{if(model)send('home',{id:'target',value:Math.max(18,model.home.target-1)})};
- $('cool-up').onclick=()=>{if(model)send('home',{id:'target',value:Math.min(28,model.home.target+1)})};
+ $('brightness').onchange=e=>{
+   if(!model)return;
+   if(smart.currentRoom()?.lamp)smart.request('lamp-brightness',e.target.value);
+   else send('home',{id:'brightness',value:Number(e.target.value)});
+ };
+ function adjustTemperature(step){
+   if(!model)return;
+   if(smart.currentRoom()?.ac)smart.request(step<0?'cool-colder':'cool-warmer');
+   else send('home',{id:'target',value:model.home.target+step});
+ }
+ $('cool-down').onclick=()=>adjustTemperature(-1);
+ $('cool-up').onclick=()=>adjustTemperature(1);
 }
 function addLog(row){
  const li=document.createElement('li');for(const [tag,cls,val] of [['time','',row.time],['span','origin',row.pc+' · '+row.source],['span','',row.detail]]){const node=document.createElement(tag);node.className=cls;node.textContent=val;li.append(node);}
@@ -122,7 +162,7 @@ async function boot(){
  if(key==='macro'){await loadScript('icons.js');await loadScript('skill-descriptions.ko.js');await loadScript('skills.js');await loadScript('projects.js');setupKeys();window.projectSkills.setup();window.projectConnections.setup();$('developer-show').onclick=()=>send('developer-show');}
  if(key==='pc')await loadScript('vendor/d3.min.js');
  if(key==='dev'||key==='widgets'){await loadScript('developer.js');window.developerView.setup(key,send);}
- if(key==='home'){setupHome();await loadScript('room.js');await loadScript('smart-home.js');$('badge').textContent='방별 연결';}
+ if(key==='home'){await loadScript('smart-home.js');setupHome();await loadScript('room.js');$('badge').textContent='방별 연결';}
  if(key==='log')$('history-settings').onclick=()=>send('history-settings');
  channel.addEventListener('message',({data})=>{
    if(data.kind==='state'||data.kind==='theme')document.body.classList.toggle('neon',data.theme==='neon');
@@ -134,6 +174,7 @@ async function boot(){
      if(signature!==lastLogId){lastLogId=signature;$('history').replaceChildren();$('count').textContent='기록 없음';data.items.forEach(addLog);}
    }
    if(data.kind==='notice')announce(data.text);
+   if(data.kind==='room-camera'&&key==='home')window.roomView.showCamera(data);
    if(data.kind==='gpu-sample'&&key==='pc')paintGpu(data);
    if(data.kind==='macro-handoff'&&key==='macro'){
      if(data.view==='projects'&&!$('projects-dialog').open)window.projectConnections.open();

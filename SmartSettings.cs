@@ -32,11 +32,14 @@ namespace MinaDesk {
         public string Vacuum { get; set; }
         public string CleanScript { get; set; }
         public string Speaker { get; set; }
+        public List<YouTubeSource> YouTubeSources { get; set; }
         public string Classic { get; set; }
         public string Pop { get; set; }
         public string Window { get; set; }
         public string Dryer { get; set; }
         public string Camera { get; set; }
+        public string Lamp { get; set; }
+        public string Climate { get; set; }
         public RoomBinding() { Id=Guid.NewGuid().ToString("N"); Name="새 방"; }
     }
     public sealed class SmartSettings {

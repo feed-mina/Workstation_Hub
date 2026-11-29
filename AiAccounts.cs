@@ -28,7 +28,7 @@ namespace MinaDesk {
         internal AiAccounts(DeveloperPreferenceStore store,string workingDirectory) {
             this.store=store;this.workingDirectory=workingDirectory;
         }
-        bool Linked(string provider){
+        internal bool Linked(string provider){
             bool linked;return store.Value.AiLinks.TryGetValue(provider,out linked) && linked;
         }
         AiLoginStatus Status(string provider){
@@ -89,11 +89,12 @@ namespace MinaDesk {
             if(disposed || !checking.Add(provider))return;
             changed();
             try {
-                statuses[provider]=await Task.Run(()=>CheckStatus(provider),stop.Token);
+                statuses[provider]=await Task.Run(()=>{string identity;return CheckStatus(provider,out identity);},stop.Token);
             }catch(OperationCanceledException){}
             finally {checking.Remove(provider);if(!disposed)changed();}
         }
-        AiLoginStatus CheckStatus(string provider) {
+        internal AiLoginStatus CheckStatus(string provider,out string identity) {
+            identity=null;
             string executable=AiCli.Find(provider);
             if(executable==null)return AiLoginStatus.MissingCli;
             var info=new ProcessStartInfo(executable,provider=="gpt"?"login status":"auth status"){
@@ -111,7 +112,12 @@ namespace MinaDesk {
                         return AiLoginStatus.Unknown;
                     }
                     if(!Task.WaitAll(new[]{stdout,stderr},1000))return AiLoginStatus.Unknown;
-                    return Interpret(provider,proc.ExitCode,stdout.Result,stderr.Result);
+                    var status=Interpret(provider,proc.ExitCode,stdout.Result,stderr.Result);
+                    if(provider=="claude" && status==AiLoginStatus.Account) {
+                        var report=LocalData.Decode<Dictionary<string,object>>(stdout.Result);
+                        identity=AiUsageData.ClaudeAccount(report);
+                    }
+                    return status;
                 }
             }catch(Win32Exception){return AiLoginStatus.Unknown;}
             catch(InvalidOperationException){return AiLoginStatus.Unknown;}

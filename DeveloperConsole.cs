@@ -27,23 +27,30 @@ namespace MinaDesk {
             {"codex-palette","명령 메뉴는 Codex에서 Ctrl+K로 여세요."},
             {"codex-previous","Codex에서 Ctrl+Shift+Tab으로 이전 채팅 또는 탭으로 이동하세요."},
             {"codex-next","Codex에서 Ctrl+Tab으로 다음 채팅 또는 탭으로 이동하세요."},
-            {"codex-find-chat","Codex의 설정 → 키보드 단축키에서 채팅 검색 단축키를 지정할 수 있습니다."},
             {"codex-find-file","Codex에서 Ctrl+P로 프로젝트 파일을 검색하세요."},
-            {"codex-file-tree","Codex에서 Ctrl+Shift+E로 파일 트리를 열거나 닫을 수 있습니다."}
         };
         static readonly Dictionary<string,string> RepoFavorites=new Dictionary<string,string> {
             {"gh-hub","Workstation_Hub"},{"gh-work-cycle","work-cycle"}
         };
         static readonly string[] PromptKeys={"prompt-1","prompt-2","prompt-3"};
         static readonly string[] ThreadKeys={"codex-recent-1","codex-recent-2"};
+        static readonly string[] ClaudeSessionKeys={"claude-recent-1","claude-recent-2"};
+        // Macro-pad Claude buttons. They only ask for an answer, so they always run with the read-only permission.
+        static readonly Dictionary<string,string> ClaudeQuick=new Dictionary<string,string> {
+            {"claude-ask",""},
+            {"claude-review","지금 작업 폴더에서 아직 커밋하지 않은 변경(git status, git diff)을 읽고, 위험한 부분과 빠진 검증을 항목으로 정리해 주세요. 파일은 고치지 마세요."},
+            {"claude-daily","아래는 오늘 Workstation Hub 작업 기록입니다. 오늘 한 일을 5줄 이내로 요약하고, 내일 이어서 할 일을 3개 이내로 제안해 주세요. 기록에 없는 내용은 지어내지 말고, 파일은 고치지 마세요."}
+        };
         static readonly HashSet<string> Checks=new HashSet<string>{"validate-types","validate-test","validate-build","validate-all"};
         readonly ProjectSkills skills;
         readonly MacroCommands commands;
         readonly DeveloperPreferenceStore prefs;
         readonly DeveloperGitHub github;
         readonly DeveloperWeather weather;
+        readonly DeveloperCalendar calendar;
         readonly CodexModelComparison models=new CodexModelComparison();
         readonly AiAccounts accounts;
+        readonly AiUsage usage;
         readonly Hub hub;
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
         readonly Dictionary<string,DeveloperBranches> branches=new Dictionary<string,DeveloperBranches>();
@@ -56,8 +63,10 @@ namespace MinaDesk {
             this.hub=hub;this.skills=skills;this.commands=commands;
             prefs=new DeveloperPreferenceStore(hub.DataDir);
             github=new DeveloperGitHub(skills.GitHub);
-            weather=new DeveloperWeather(prefs,()=>hub.BroadcastDeveloper());
+            weather=new DeveloperWeather(prefs,hub.DataDir,()=>hub.BroadcastDeveloper());
+            calendar=new DeveloperCalendar(prefs,hub.DataDir,SendCalendar);
             accounts=new AiAccounts(prefs,hub.DataDir);
+            usage=new AiUsage(accounts,hub.DataDir,hub.BroadcastUsage);
         }
         SkillProject Project { get { return skills.Current; } }
         GitHubRepository Repo { get { return Project==null?null:Project.Repository; } }
@@ -93,7 +102,7 @@ namespace MinaDesk {
         internal object Snapshot() {
             var project=Project;
             var options=Branches;
-            return new {kind="developer-state",scope=Scope(),project=project==null?null:new {
+                return new {kind="developer-state",desktop=true,scope=Scope(),project=project==null?null:new {
                     id=project.Id,name=project.Name,location=project.Location,taskKind=project.TaskKind,folder=project.Folder,
                     repository=Repo==null?null:Repo.FullName,shared=project.Shared,conflict=project.SyncConflict,pending=project.SharedDirty
                 },
@@ -103,6 +112,7 @@ namespace MinaDesk {
                 branches=options==null?new string[0]:options.Names.ToArray(),
                 branchBusy=branchLoading,needBranches=RepoKey!=null && options==null && !branchLoading && retrievedKey!=RepoKey,
                 branchError=retrievedKey==RepoKey?branchError:null,activePr,model=prefs.Model,effort=prefs.Effort,
+                actionsRunner=prefs.Value.ActionsRunner,actionsRunnerDefault=CodexActions.RunnerName(null,skills.GitHub.LoginName),
                 models=DeveloperPreferenceStore.Models,efforts=DeveloperPreferenceStore.Efforts,
                 prompts=PromptKeys.Select(key=>DeveloperPreferenceStore.Lookup(prefs.Value.Prompts,SavedKey(key))??"").ToArray(),
                 threads=ThreadKeys.Select(key=>DeveloperPreferenceStore.Lookup(prefs.Value.Threads,SavedKey(key))??"").ToArray(),
@@ -110,17 +120,36 @@ namespace MinaDesk {
                 links=DeveloperPreferenceStore.LinkNames.Select(kv=>new {id=kv.Key,label=kv.Value,value=prefs.WebAddress(kv.Key)}).ToArray(),
                 folders=DeveloperPreferenceStore.FolderNames.Select(kv=>new {id=kv.Key,label=kv.Value,value=DeveloperPreferenceStore.Lookup(prefs.Value.Folders,kv.Key)}).ToArray(),
                 layout=hub.Config.Layout,theme=hub.Config.Theme,enabled=hub.Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled),notice=prefs.LoadNotice,
-                running,verifying=checking!=null,focus=hub.FocusEnabled
+                running,verifying=checking!=null,focus=hub.FocusEnabled,
+                claude=new {model=prefs.ClaudeModel,effort=prefs.ClaudeEffort,permission=prefs.ClaudePermission,
+                    models=DeveloperPreferenceStore.ClaudeModels,efforts=DeveloperPreferenceStore.ClaudeEfforts,
+                    permissions=DeveloperPreferenceStore.ClaudePermissions,
+                    sessions=ClaudeSessionKeys.Select(key=>DeveloperPreferenceStore.Lookup(prefs.Value.ClaudeSessions,SavedKey(key))??"").ToArray(),
+                    last=DeveloperPreferenceStore.Lookup(prefs.Value.ClaudeSessions,SavedKey("claude-last"))??""}
             };
         }
         internal object WidgetSnapshot() {return weather.Snapshot();}
+        internal object UsageSnapshot() {return usage.Snapshot();}
+        internal Task RefreshUsage() {return usage.Refresh(false);}
+        internal object CalendarSnapshot() {return calendar.Snapshot();}
+        internal string WorkSite {get{return prefs.WebAddress("web-work-cycle");}}
+        void SendCalendar() {
+            DeskWindow window;
+            if(hub.Windows.TryGetValue("widgets",out window) && window.Ready)window.Send(CalendarSnapshot());
+        }
         internal async Task HandleUtility(DeskWindow owner,string type,Dictionary<string,object> message) {
             string action=Text(message,"id");
             try {
                 if(type=="developer-ai"){
+                    string provider=Text(message,"provider");
+                    bool linked=accounts.Linked(provider??"");
                     Action send=()=>owner.Send(accounts.Snapshot());
                     send();
-                    await accounts.Handle(action,Text(message,"provider"),send);
+                    await accounts.Handle(action,provider,send);
+                    if(linked!=accounts.Linked(provider??"")) {
+                        usage.AccountChanged(provider);
+                        if(hub.WidgetsActive)await usage.Refresh(true);
+                    }else if(action=="refresh" && hub.WidgetsActive)await usage.Refresh(true);
                     return;
                 }
                 if(action=="guide"){Open(CodexModelComparison.Guide);return;}
@@ -139,8 +168,8 @@ namespace MinaDesk {
             if(disposed || owner.IsDisposed)return;
             string stamp=Scope();
             lastResult=result;resultKey=Guid.NewGuid().ToString("N");
-            owner.Send(new {kind="developer-result",scope=stamp,key=resultKey,result.title,result.summary,result.body,
-                rows=result.rows.Select((row,i)=>new {row.title,row.detail,row.pr,row.branch,index=i,open=row.Address!=null}).ToArray()});
+            owner.Send(new {kind="developer-result",scope=stamp,key=resultKey,result.title,result.summary,result.body,result.graph,
+                rows=result.rows.Select((row,i)=>new {row.title,row.detail,row.pr,row.branch,row.commit,row.parents,index=i,open=row.Address!=null}).ToArray()});
         }
         static bool Confirm(DeskWindow owner,string title,string detail) {
             return MessageBox.Show(owner,detail,title,MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.OK;
@@ -197,7 +226,7 @@ namespace MinaDesk {
         internal async Task Handle(DeskWindow owner,string type,Dictionary<string,object> message) {
             string id=Text(message,"id"),input=Text(message,"value");
             if(type=="developer-widget") {
-                try {await HandleWidget(id,input);}catch(Exception ex) {owner.Send(new {kind="notice",text=ex.Message});}
+                try {await HandleWidget(owner,id,input);}catch(Exception ex) {owner.Send(new {kind="notice",text=ex.Message});}
                 return;
             }
             if(type=="developer-cancel"){if(checking!=null)checking.Cancel();return;}
@@ -213,11 +242,11 @@ namespace MinaDesk {
                 DeveloperResult result;
                 if(type=="developer-result-open"){OpenResult(message);return;}
                 if(type=="developer-choose") {
-                    await Choose(owner,id,input);
+                    await Choose(owner,id,input,Text(message,"effort"),Text(message,"runner"),Text(message,"permission"));
                     return;
                 }
                 if(type!="developer-run" || String.IsNullOrEmpty(id))return;
-                result=await Run(owner,id,input,start,Text(message,"skill"));
+                result=await Run(owner,id,input,start,Text(message,"skill"),Text(message,"provider"));
                 if(result==null || disposed || owner.IsDisposed)return;
                 if(start!=Scope() && id!="gh-refresh" && !RepoFavorites.ContainsKey(id))return;
                 Show(owner,result);
@@ -229,7 +258,7 @@ namespace MinaDesk {
         static bool RecordsAction(string id) {
             return Checks.Contains(id) || id=="tool-lock" || id=="tool-record" || id=="tool-screenshot" || id=="gh-new-pr" || id=="gh-new-issue";
         }
-        async Task Choose(DeskWindow owner,string id,string input) {
+        async Task Choose(DeskWindow owner,string id,string input,string effort,string runner,string permission) {
             switch(id) {
                 case "project":
                     await skills.Handle(owner,"skill-project-select",new Dictionary<string,object>{{"projectId",input}});
@@ -248,6 +277,16 @@ namespace MinaDesk {
                     if(DeveloperPreferenceStore.Models.Contains(input))prefs.Change(v=>v.Model=input);return;
                 case "effort":
                     if(DeveloperPreferenceStore.Efforts.Contains(input))prefs.Change(v=>v.Effort=input);return;
+                case "execution":
+                    if(!DeveloperPreferenceStore.Models.Contains(input) || !DeveloperPreferenceStore.Efforts.Contains(effort))
+                        throw new ArgumentException("지원하는 모델과 추론 강도를 선택하세요.");
+                    string actionsRunner=CodexActions.RunnerName(runner,null);
+                    prefs.Change(v=>{v.Model=input;v.Effort=effort;v.ActionsRunner=actionsRunner;});return;
+                case "claude-execution":
+                    if(!DeveloperPreferenceStore.ClaudeModels.Contains(input) || !DeveloperPreferenceStore.ClaudeEfforts.Contains(effort)
+                        || !DeveloperPreferenceStore.ClaudePermissions.Contains(permission))
+                        throw new ArgumentException("지원하는 Claude 모델, 생각 깊이와 권한을 선택하세요.");
+                    prefs.Change(v=>{v.ClaudeModel=input;v.ClaudeEffort=effort;v.ClaudePermission=permission;});return;
                 case "layout": hub.ChangeLayout(input);return;
                 case "theme": hub.ChangeTheme(input);return;
                 case "restore": hub.Restore(true);return;
@@ -259,13 +298,20 @@ namespace MinaDesk {
                 string thread=DeveloperPreferenceStore.ThreadId(input),key=SavedKey(id);
                 prefs.Change(v=>v.Threads[key]=thread);return;
             }
+            if(ClaudeSessionKeys.Contains(id)) {
+                string session=DeveloperPreferenceStore.SessionId(input),key=SavedKey(id);
+                prefs.Change(v=>v.ClaudeSessions[key]=session);return;
+            }
             if(PromptKeys.Contains(id)) {
                 string key=SavedKey(id);
                 prefs.Change(v=>v.Prompts[key]=CheckedPrompt(input));return;
             }
             if(DeveloperPreferenceStore.LinkNames.ContainsKey(id)) {
                 string address=DeveloperPreferenceStore.CheckWeb(id,input);
-                prefs.Change(v=>v.Links[id]=address);return;
+                string oldWorkSite=WorkSite;
+                prefs.Change(v=>v.Links[id]=address);
+                if(id=="web-work-cycle" && oldWorkSite!=WorkSite)await calendar.SiteChanged();
+                return;
             }
             if(DeveloperPreferenceStore.FolderNames.ContainsKey(id))ConfigureFolder(owner,id);
         }
@@ -277,7 +323,7 @@ namespace MinaDesk {
             string address=lastResult.rows[index].Address;
             if(DeveloperGitHub.GitHubUrl(address) || (address!=null && address==prefs.WebAddress("web-preview")))Open(address);
         }
-        async Task<DeveloperResult> Run(DeskWindow owner,string id,string input,string start,string skillId) {
+        async Task<DeveloperResult> Run(DeskWindow owner,string id,string input,string start,string skillId,string provider) {
             if(DeveloperGitHub.Titles.ContainsKey(id)) {
                 var repo=RequireRepo();
                 var result=await github.Read(id,repo,skills.GitHub.LoginName,Branch,input,activePr,Branches,prefs.WebAddress("web-preview"),lifetime.Token);
@@ -292,7 +338,36 @@ namespace MinaDesk {
             }
             if(RepoFavorites.ContainsKey(id))return Notice(RepoFavorites[id],await SwitchFavorite(owner,id));
             if(Checks.Contains(id))return await Verify(owner,id);
-            if(Requests.ContainsKey(id) || PromptKeys.Contains(id))return Draft(id,input,skillId);
+            if(Requests.ContainsKey(id) || PromptKeys.Contains(id))return await Draft(owner,id,input,skillId,provider);
+            if(ClaudeQuick.ContainsKey(id)) {
+                if(id=="claude-ask" && String.IsNullOrWhiteSpace(input))throw new ArgumentException("Claude에게 물을 내용을 입력하세요.");
+                string question=id=="claude-ask"?input:id=="claude-daily"?ClaudeQuick[id]+"\r\n\r\n"+hub.TodayLog():ClaudeQuick[id];
+                return await Draft(owner,id,question,null,"claude");
+            }
+            if(id=="claude-continue" || id=="claude-last" || ClaudeSessionKeys.Contains(id)) {
+                string session=id=="claude-continue"?null:DeveloperPreferenceStore.Lookup(prefs.Value.ClaudeSessions,SavedKey(id));
+                if(id!="claude-continue" && session==null)
+                    throw new InvalidOperationException(id=="claude-last"?"이 프로젝트에서 허브로 보낸 Claude 대화가 아직 없습니다.":"대화 번호를 먼저 저장하세요.");
+                ClaudeLocal.OpenTerminal(AiCli.Find("claude"),skills.Folder,session);
+                return Notice("Claude 이어서 하기",session==null?"터미널에서 이 프로젝트의 마지막 Claude 대화를 이어 열도록 요청했습니다.":
+                    "터미널에서 대화 "+session+"을(를) 이어 열도록 요청했습니다.");
+            }
+            if(id=="git-graph") {
+                var project=Project;
+                if(project==null)throw new InvalidOperationException("Git 그래프를 볼 프로젝트를 선택하세요.");
+                if(project.Repository!=null && (project.Location=="cloud" || RepoKey!=null))
+                    return await github.Graph(RequireRepo(),Branch,lifetime.Token);
+                return await DeveloperGitHub.LocalGraph(project.Name,skills.ToolFolder,lifetime.Token);
+            }
+            if(id=="codex-find-chat" || id=="codex-file-tree") {
+                bool search=id=="codex-find-chat";
+                string label=search?"채팅 찾기":"파일 트리";
+                Codex("");
+                bool opened=await CodexDesktop.OpenPanel(search,lifetime.Token);
+                return Notice(label,opened?"Codex 앱에서 "+label+" 창을 확인했습니다.":search?
+                    "Codex에서 검색창을 확인하지 못했습니다. 명령 메뉴(Ctrl+Shift+P)에서 Search chats를 선택하세요.":
+                    "Codex에서 파일 트리를 확인하지 못했습니다. 프로젝트 작업공간에서 Ctrl+Shift+E를 누르세요.");
+            }
             string tip;
             if(Shortcuts.TryGetValue(id,out tip)) {
                 Codex("");return Notice("Codex에서 이어서 실행",tip);
@@ -312,6 +387,12 @@ namespace MinaDesk {
                     return Notice("GitHub","현재 저장소의 화면을 브라우저에서 열었습니다.");
                 case "gh-new-pr": case "gh-new-issue":
                     return ComposeGitHub(owner,id,input);
+                case "claude-app":
+                    if(Directory.Exists(skills.Folder))DesktopSkillRunner.Open("claude",skills.Folder);
+                    else ProjectExecution.OpenRoot("claude","code");
+                    return Notice("Claude 앱",Directory.Exists(skills.Folder)?"선택한 프로젝트 폴더로 Claude 앱 열기를 요청했습니다. 앱의 폴더 확인 창을 확인하세요.":"Claude 앱 열기를 요청했습니다.");
+                case "claude-usage":Open(prefs.WebAddress("usage-claude"));return Notice("Claude 사용량","사용량 화면을 열었습니다.");
+                case "claude-guide":Open(AiAccounts.ClaudeGuide);return Notice("Claude 로그인 안내","공식 로그인 안내를 열었습니다.");
                 case "codex-settings": Codex("settings");return Notice("Codex 설정","설정 열기를 요청했습니다.");
                 case "codex-root": Codex("");return Notice("Codex","데스크톱 앱 열기를 요청했습니다.");
                 case "codex-skills":
@@ -386,19 +467,18 @@ namespace MinaDesk {
             if(input.Length>4000 || input.Contains("\0"))throw new ArgumentException("요청문은 4,000자 이내로 작성하세요.");
             return input;
         }
-        DeveloperResult Draft(string id,string input,string skillId) {
+        async Task<DeveloperResult> Draft(DeskWindow owner,string id,string input,string skillId,string provider) {
             if(id=="gh-codex")RequireRepo();
             string request=CheckedPrompt(input);
             var project=Project;
+            string branch=Branch;
             var lines=new List<string>();
             if(project!=null) {
                 lines.Add("프로젝트 · "+project.Name);
                 if(Repo!=null)lines.Add("GitHub · "+Repo.FullName);
-                if(Branch!=null)lines.Add("선택 브랜치 · "+Branch);
-                lines.Add("실행 위치 · "+(project.Location=="cloud"?"클라우드":"이 PC"));
+                if(branch!=null)lines.Add("선택 브랜치 · "+branch);
+                lines.Add("실행 위치 · "+(project.Location=="cloud"?"GitHub Actions":"이 PC"));
             }
-            if(prefs.Model!=DeveloperPreferenceStore.Models[0])lines.Add("선호 모델 · "+prefs.Model+" (앱에서 확인)");
-            if(prefs.Effort!=DeveloperPreferenceStore.Efforts[0])lines.Add("선호 추론 강도 · "+prefs.Effort+" (앱에서 확인)");
             if(id=="codex-skill-use") {
                 var skill=skills.Installed.FirstOrDefault(s=>s.Id==skillId);
                 if(skill==null)throw new InvalidOperationException("설치된 스킬을 목록에서 선택하세요.");
@@ -408,21 +488,93 @@ namespace MinaDesk {
             }
             if(request.Length>0)lines.Add("\r\n"+request);
             string draft=String.Join("\r\n",lines).Trim();
-            string folder=skills.Folder;
-            if(Directory.Exists(folder)) {
-                DesktopSkillRunner.OpenDraft(folder,draft);
-                return new DeveloperResult{title="Codex 요청 준비",summary="지정한 로컬 프로젝트의 작성창을 열었습니다. 앱에서 요청을 검토하고 전송하세요.",body=draft};
+            if(provider=="claude")return await DraftClaude(owner,id,project,branch,request,draft);
+            if(project!=null && project.Location=="cloud" && request.Length>0) {
+                var targetRepo=RequireRepo();
+                var runner=CodexActions.RunnerName(prefs.Value.ActionsRunner,skills.GitHub.LoginName);
+                return await CodexActions.Submit(skills.GitHub,targetRepo,branch,runner,draft,prefs.Model,prefs.Effort,lifetime.Token);
             }
-            if(project!=null && project.Location=="local")throw new DirectoryNotFoundException("로컬 프로젝트 폴더를 프로젝트 설정에서 다시 연결하세요.");
-            if(project==null && draft.Length==0) {
+            string folder=skills.Folder;
+            if(Directory.Exists(folder) && request.Length>0) {
+                if(branch!=null && branch!=await DeveloperGitHub.LocalBranch(folder,lifetime.Token))
+                    throw new InvalidOperationException("현재 로컬 Git 브랜치가 "+branch+"와 다릅니다. 브랜치를 확인한 뒤 다시 시작하세요.");
+                string cli=AiCli.Find("gpt");
+                var sent=await CodexLocal.Submit(cli,folder,draft,CodexLocal.ModelId(prefs.Model),CodexLocal.EffortId(prefs.Effort),lifetime.Token);
+                ObserveCodexCompletion(owner,sent);
+                return Notice("Codex 요청 전송",sent.Model+(sent.Effort==null?"":" · "+sent.Effort)+
+                    (TryOpenCodexThread(sent.ThreadId)?" · 전송을 접수해 Codex 대화를 열었습니다.":" · 전송을 접수했습니다. Codex 대화 ID "+sent.ThreadId));
+            }
+            if(project!=null && project.Location=="local") {
+                if(!Directory.Exists(folder))throw new DirectoryNotFoundException("로컬 프로젝트 폴더를 프로젝트 설정에서 다시 연결하세요.");
+                DesktopSkillRunner.OpenDraft(folder,draft);
+                return Notice("새 채팅","선택한 프로젝트의 Codex 작성창을 열었습니다.");
+            }
+            if(draft.Length==0) {
                 Codex("threads/new");
                 return Notice("새 채팅","Codex에 새 채팅 열기를 요청했습니다.");
             }
-            if(draft.Length>0)Clipboard.SetText(draft);
-            Codex("");
-            return new DeveloperResult{title="Codex 요청 준비",summary=project==null?
-                "요청을 복사했습니다. Codex에서 작업 환경을 선택하고 붙여넣으세요.":
-                "요청을 복사했습니다. Codex에서 클라우드 환경과 저장소를 선택하고 붙여넣으세요.",body=draft};
+            string target="threads/new?prompt="+Uri.EscapeDataString(draft);
+            if(target.Length>30000)throw new ArgumentException("Codex 작성창에 전달할 요청문이 너무 깁니다.");
+            Codex(target);
+            string settings=prefs.Model+" · "+prefs.Effort;
+            return new DeveloperResult{title="Codex 요청 준비",
+                summary="Codex에 요청문을 넣은 작성창 열기를 요청했습니다. 작업 환경과 "+settings+" 설정을 확인한 뒤 보내세요.",body=draft};
+        }
+        async Task<DeveloperResult> DraftClaude(DeskWindow owner,string id,SkillProject project,string branch,string request,string draft) {
+            bool quick=ClaudeQuick.ContainsKey(id);
+            string folder=skills.Folder;
+            if(project!=null && project.Location=="cloud" && request.Length>0)
+                throw new InvalidOperationException("Claude는 이 버전에서 '이 PC의 로컬' 실행 위치에서만 바로 보낼 수 있습니다. 실행 위치를 바꾸거나 Codex 탭을 사용하세요.");
+            if(Directory.Exists(folder) && request.Length>0) {
+                if(!quick && branch!=null && branch!=await DeveloperGitHub.LocalBranch(folder,lifetime.Token))
+                    throw new InvalidOperationException("현재 로컬 Git 브랜치가 "+branch+"와 다릅니다. 브랜치를 확인한 뒤 다시 시작하세요.");
+                string permission=quick?ClaudeLocal.ReadOnly:prefs.ClaudePermission;
+                var sent=await ClaudeLocal.Submit(AiCli.Find("claude"),folder,draft,ClaudeLocal.ModelId(prefs.ClaudeModel),
+                    ClaudeLocal.EffortId(prefs.ClaudeEffort),ClaudeLocal.PermissionId(permission),lifetime.Token);
+                if(!prefs.ReadOnly) {
+                    string key=SavedKey("claude-last");
+                    prefs.Change(v=>v.ClaudeSessions[key]=sent.SessionId);
+                }
+                hub.LogDeveloper("Claude 요청 전송",permission+" · 대화 "+sent.SessionId.Substring(0,8));
+                ObserveClaudeCompletion(owner,sent,Scope(),permission);
+                return Notice("Claude 요청 전송",(sent.Model??prefs.ClaudeModel)+" · "+permission+" · 대화 번호 "+sent.SessionId+
+                    " · 전송을 접수했습니다. 끝나면 이 창에 답을 표시합니다.");
+            }
+            if(quick)throw new InvalidOperationException("Claude 버튼은 이 PC에 폴더가 연결된 프로젝트에서 사용합니다. 프로젝트를 선택하거나 폴더를 연결하세요.");
+            if(project!=null && project.Location=="local" && !Directory.Exists(folder))
+                throw new DirectoryNotFoundException("로컬 프로젝트 폴더를 프로젝트 설정에서 다시 연결하세요.");
+            using(var protocol=Registry.ClassesRoot.OpenSubKey("claude"))
+                if(protocol==null)throw new InvalidOperationException("Windows에 Claude 데스크톱 앱을 설치하고 다시 시도하세요.");
+            string link=Directory.Exists(folder)?DesktopSkillRunner.Link("claude",folder,draft.Length==0?null:draft):
+                "claude://code/new"+(draft.Length==0?"":"?q="+Uri.EscapeDataString(draft));
+            if(link.Length>30000)throw new ArgumentException("Claude 작성창에 전달할 요청문이 너무 깁니다.");
+            Open(link);
+            if(request.Length==0)return Notice("새 대화","Claude 앱의 작성창 열기를 요청했습니다. 앱의 폴더 확인 창을 확인하세요.");
+            return new DeveloperResult{title="Claude 요청 준비",
+                summary="Claude 앱에 요청문을 넣은 작성창 열기를 요청했습니다. 폴더 확인 창과 내용을 확인한 뒤 직접 보내세요.",body=draft};
+        }
+        async void ObserveClaudeCompletion(DeskWindow owner,ClaudeSubmission sent,string stamp,string permission) {
+            var outcome=await sent.Completion;
+            if(disposed || owner.IsDisposed)return;
+            string title=outcome.Ok?"Claude 작업 완료":"Claude 확인 필요";
+            if(stamp!=Scope()) {
+                owner.Send(new {kind="notice",text=title+" · 대화 번호 "+sent.SessionId+" · 프로젝트가 바뀌어 답을 표시하지 않았습니다. 저장한 대화에서 이어 열 수 있습니다."});
+                return;
+            }
+            Show(owner,new DeveloperResult{title=title,
+                summary=permission+" · 대화 번호 "+sent.SessionId+(outcome.Denied>0?" · 허락이 필요한 동작 "+outcome.Denied+"건은 실행하지 않았습니다.":"")+
+                    " · 저장한 대화의 '마지막 대화'로 터미널에서 이어 열 수 있습니다.",
+                body=String.IsNullOrWhiteSpace(outcome.Text)?null:DeveloperResult.Limit(outcome.Text,12000)});
+            hub.LogDeveloper(title,"대화 "+sent.SessionId.Substring(0,8));
+        }
+        async void ObserveCodexCompletion(DeskWindow owner,CodexSubmission sent) {
+            if(!await sent.Completion && !disposed && !owner.IsDisposed)
+                owner.Send(new {kind="notice",text="Codex가 작업 완료를 확인하지 못했습니다. 대화 "+sent.ThreadId+"에서 진행 상태를 확인하세요."});
+        }
+        static bool TryOpenCodexThread(string id) {
+            try {Codex("threads/"+id);return true;}
+            catch(InvalidOperationException){return false;}
+            catch(System.ComponentModel.Win32Exception){return false;}
         }
         string Folder(string id) {
             string custom=DeveloperPreferenceStore.Lookup(prefs.Value.Folders,id);
@@ -484,10 +636,27 @@ namespace MinaDesk {
             result.summary+=(result.rows.Count>=40?" · 처음 40개":inspected>=limit?" · 처음 12,000개 항목에서 "+result.rows.Count+"건":" · "+result.rows.Count+"건");
             return result;
         }
-        async Task HandleWidget(string id,string input) {
+        async Task HandleWidget(DeskWindow owner,string id,string input) {
             switch(id) {
-                case "weather":await weather.Refresh();return;
+                case "usage-refresh":await usage.Refresh(true);return;
+                case "usage-claude-setup":owner.Send(usage.PrepareClaude());return;
+                case "usage-claude-save":usage.SaveManual(input??"");return;
+                case "usage-claude-clear":usage.SaveManual(null);return;
+                case "usage-accounts":hub.ShowDeveloper("ai-accounts");return;
+                case "weather":await weather.Refresh(false);return;
+                case "weather-auto":await weather.Refresh(true);return;
                 case "city":await weather.Choose(input);return;
+                case "calendar-month":await calendar.Load(input);return;
+                case "calendar-work-site":Open(calendar.HasProvider?DeveloperCalendar.WorkCycleOrigin+"/schedule":WorkSite);return;
+                case "calendar-code-page":
+                    if(calendar.HasProvider)Open(DeveloperCalendar.ConnectPage);
+                    return;
+                case "calendar-connect":
+                    if(!calendar.HasProvider)return;
+                    string code=DeveloperCalendar.AskCode(owner);
+                    if(code!=null)await calendar.Connect(code);
+                    return;
+                case "calendar-disconnect":calendar.Disconnect();return;
                 case "dock-gpt":ProjectExecution.OpenRoot("gpt","conversation");return;
                 case "dock-claude":ProjectExecution.OpenRoot("claude","code");return;
                 case "codex-root":Codex("");return;
@@ -502,7 +671,7 @@ namespace MinaDesk {
                     Open(prefs.WebAddress(id));return;
             }
         }
-        public void Dispose(){disposed=true;lifetime.Cancel();weather.Dispose();models.Dispose();accounts.Dispose();}
+        public void Dispose(){disposed=true;lifetime.Cancel();weather.Dispose();calendar.Dispose();models.Dispose();usage.Dispose();accounts.Dispose();}
     }
 
     internal static class WindowsDownloads {

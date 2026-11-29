@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -9,124 +12,289 @@ using System.Windows.Forms;
 namespace MinaDesk {
     internal sealed class SmartSettingsDialog : Form {
         internal SmartSettings Value { get; private set; }
-        readonly SmartSettings draft;
-        readonly TextBox address=new TextBox(),token=new TextBox(),inbox=new TextBox(),archive=new TextBox(),ffmpeg=new TextBox();
-        readonly CheckBox watch=new CheckBox { Text="앱 실행 중 폴더 자동 수집",AutoSize=true },daily=new CheckBox { Text="전날 원본을 매일 예약 편집",AutoSize=true },upload=new CheckBox { Text="완성 영상을 내 유튜브에 자동 비공개 업로드",AutoSize=true },capture=new CheckBox { Text="연결한 HA 카메라를 약 6초마다 사진으로 수집",AutoSize=true };
-        readonly NumericUpDown hour=new NumericUpDown { Minimum=0,Maximum=23,Width=70 };
-        readonly ComboBox mode=new ComboBox { DropDownStyle=ComboBoxStyle.DropDownList,Width=240 };
-        readonly DataGridView rooms=new DataGridView { Dock=DockStyle.Fill,AutoGenerateColumns=false,AllowUserToAddRows=true,AllowUserToDeleteRows=true,RowHeadersWidth=30,AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.AllCells };
-        readonly Label connection=new Label { AutoSize=true },google=new Label { AutoSize=true };
-        readonly YouTubeArchive youtube;
+        readonly SmartSettings original, draft;
+        readonly SmartSetupTheme theme;
+        readonly TextBox address, token, inbox, archive, ffmpeg;
+        readonly CheckBox watch, daily, upload, capture;
+        readonly NumericUpDown hour;
+        readonly ComboBox mode;
+        static readonly string[] VideoModes={"clips","images10",MediaTools.TenMinuteClips};
+        readonly Label connection, google, footer;
+        readonly Button refresh, save;
+        readonly SmartRoomSettings roomSettings;
         readonly CancellationTokenSource closing=new CancellationTokenSource();
-        bool authorizing;
-        internal SmartSettingsDialog(SmartSettings settings,YouTubeArchive uploader) {
-            draft=LocalData.Decode<SmartSettings>(LocalData.Encode(settings));youtube=uploader;
-            Text="스마트홈 연결 · Mini Workstation Hub";ClientSize=new Size(900,630);MinimumSize=new Size(750,560);StartPosition=FormStartPosition.CenterParent;AutoScaleMode=AutoScaleMode.Dpi;
-            var tabs=new TabControl { Dock=DockStyle.Fill };
-            Controls.Add(tabs);
-            var home=new TabPage("집 연결");var files=new TabPage("영상 보관");var account=new TabPage("유튜브");
-            tabs.TabPages.AddRange(new[]{home,new TabPage("방과 기기"),files,account});
-            var connectionPanel=Panel(home);
-            address.Text=draft.HaAddress;token.UseSystemPasswordChar=true;
-            AddField(connectionPanel,"Home Assistant 주소",address);
-            AddField(connectionPanel,"장기 액세스 토큰 · 비워두면 기존 값 유지",token);
-            var test=new Button { Text="연결 확인 · 기기 목록 읽기",AutoSize=true };
-            var devices=new TextBox { Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical,Width=810,Height=270 };
-            test.Click+=async(s,e)=> {
-                test.Enabled=false;
-                try {
-                    ApplyConnection();
-                    using(var client=new HomeAssistantClient()) {
-                        await client.Refresh(draft,CancellationToken.None);connection.Text=client.Status;
-                        devices.Text=String.Join(Environment.NewLine,client.Entities.Values.Where(d=>new[]{"vacuum","media_player","binary_sensor","sensor","script","camera"}.Contains(d.Id.Split('.')[0])).OrderBy(d=>d.Id).Select(d=>d.Name+"   ·   "+d.Id+"   ·   "+d.State));
-                    }
-                } catch(Exception ex) { connection.Text=ex.Message; }
-                finally { test.Enabled=true; }
-            };
-            connectionPanel.Controls.Add(test);connectionPanel.Controls.Add(connection);connectionPanel.Controls.Add(devices);
-            connectionPanel.Controls.Add(Note("HA 프로필의 보안 메뉴에서 만든 토큰을 이 입력란에 직접 붙여넣으세요. 토큰은 Windows 사용자 암호화로 로컬 저장합니다. 기기 목록을 참고해 다음 탭에 각 방의 대상을 연결합니다."));
-            var binding=tabs.TabPages[1];
-            rooms.DataSource=new System.ComponentModel.BindingList<RoomBinding>(draft.Rooms);
-            foreach(var field in new[]{new[]{"Name","방 이름"},new[]{"Vacuum","청소기 entity_id"},new[]{"CleanScript","방 청소 script"},new[]{"Speaker","MA 스피커 entity_id"},new[]{"Classic","클래식 목록 URI"},new[]{"Pop","인기가요 목록 URI"},new[]{"Window","창문 binary_sensor"},new[]{"Dryer","건조기 sensor"},new[]{"Camera","수집용 camera"}})
-                rooms.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName=field[0],HeaderText=field[1],MinimumWidth=100 });
-            binding.Controls.Add(rooms);
-            binding.Controls.Add(new Label { Dock=DockStyle.Top,Height=64,Padding=new Padding(8),Text="방 이름을 먼저 정하고 기기 ID를 연결하세요. 음악은 Music Assistant의 플레이어와 목록 URI를 사용합니다. 방 청소는 HA에서 검증한 script를 연결합니다. 연결한 카메라만 사진 수집 대상이 됩니다." });
-            var filePanel=Panel(files);
-            inbox.Text=draft.Inbox;archive.Text=draft.Archive;ffmpeg.Text=draft.Ffmpeg;
-            AddPath(filePanel,"휴대폰 전송 앱이 파일을 넣는 폴더",inbox,false);
-            AddPath(filePanel,"PC의 원본·완성 영상 보관 폴더",archive,false);
-            AddPath(filePanel,"ffmpeg.exe · 같은 폴더의 ffprobe.exe도 필요",ffmpeg,true);
-            mode.Items.AddRange(new object[]{"영상 클립 · 원래 길이로 연결","사진 원본 · 10분으로 편집"});mode.SelectedIndex=draft.VideoMode=="images10"?1:0;
-            filePanel.Controls.Add(mode);
-            watch.Checked=draft.WatchFolder;daily.Checked=draft.DailyJobs;upload.Checked=draft.AutoUpload;capture.Checked=draft.CaptureCamera;hour.Value=draft.RunHour;
-            filePanel.Controls.Add(watch);filePanel.Controls.Add(capture);filePanel.Controls.Add(daily);
-            var schedule=new FlowLayoutPanel { AutoSize=true,Width=810 };schedule.Controls.Add(new Label { Text="예약 시각 · 매일 현지 시각",AutoSize=true });schedule.Controls.Add(hour);schedule.Controls.Add(new Label { Text="시 이후",AutoSize=true });filePanel.Controls.Add(schedule);
-            filePanel.Controls.Add(upload);
-            filePanel.Controls.Add(Note("앱과 PC가 켜져 있을 때 동작합니다. 창을 최소화하거나 숨겨도 영상 작업은 계속됩니다. 앱 종료 중에는 작업을 쉬고 다음 실행에서 이어갑니다. 휴대폰 파일 정리는 PC의 원본 보관을 확인한 뒤 휴대폰에서 승인하세요. PhotoSync 등에서 위 전송 폴더를 대상으로 지정합니다. 사진이 적거나 수집이 끊긴 구간은 반복 프레임으로 표시됩니다."));
-            var accountPanel=Panel(account);
-            var import=new Button { Text="데스크톱 OAuth 클라이언트 JSON 선택",AutoSize=true };
-            import.Click+=(s,e)=> {
-                using(var dialog=new OpenFileDialog { Filter="Google OAuth JSON|*.json" }) {
-                    if(dialog.ShowDialog(this)!=DialogResult.OK)return;
-                    try { draft.OAuthClientProtected=LocalData.Protect(LocalData.Encode(YouTubeArchive.ImportClient(dialog.FileName)));draft.OAuthTokensProtected="";google.Text="클라이언트 선택됨 · 계정을 연결하세요."; }
-                    catch(Exception ex) { MessageBox.Show(this,ex.Message,"Google 연결 확인"); }
+        readonly List<Panel> pages=new List<Panel>();
+        readonly List<Button> pageButtons=new List<Button>();
+        readonly YouTubeArchive youtube;
+        bool reading, authorizing;
+
+        internal SmartSettingsDialog(Form owner,SmartSettings settings,YouTubeArchive uploader,string palette,HomeAssistantClient current) {
+            original=settings;
+            draft=LocalData.Decode<SmartSettings>(LocalData.Encode(settings));
+            if(draft.Rooms==null || draft.Rooms.Count==0)draft.Rooms=new SmartSettings().Rooms;
+            youtube=uploader;
+            theme=new SmartSetupTheme(palette);theme.StyleForm(this,owner);
+            Text="스마트홈 연결 · Mini Workstation Hub";ClientSize=new Size(950,700);MinimumSize=new Size(775,510);
+            StartPosition=FormStartPosition.CenterParent;AutoScaleMode=AutoScaleMode.Dpi;ShowInTaskbar=false;MinimizeBox=false;
+
+            var shell=new TableLayoutPanel { Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Margin=new Padding(0) };
+            shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+            shell.RowStyles.Add(new RowStyle(SizeType.Percent,100));shell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            Controls.Add(shell);
+            var sidebar=new Panel { Dock=DockStyle.Fill,BackColor=theme.Sidebar,Padding=new Padding(15,16,12,10),Margin=new Padding(0) };
+            var navigation=SmartSetupTheme.Stack();sidebar.Controls.Add(navigation);shell.Controls.Add(sidebar,0,0);shell.SetRowSpan(sidebar,2);
+            SmartSetupTheme.Add(navigation,theme.Text("MINA DESK"));
+            SmartSetupTheme.Add(navigation,theme.Text("스마트홈 설정",true));
+            var host=new Panel { Dock=DockStyle.Fill, Margin=new Padding(0) };
+            shell.Controls.Add(host,1,0);
+            var home=AddPage(host,navigation,"집 연결");
+            var rooms=AddPage(host,navigation,"방과 기기");
+            var files=AddPage(host,navigation,"영상 보관");
+            var account=AddPage(host,navigation,"유튜브");
+
+            SmartSetupTheme.Add(home,theme.Text("집 연결",true));
+            SmartSetupTheme.Add(home,theme.Text("Home Assistant에 연결하고 사용할 수 있는 기기를 확인하세요."));
+            var homeCard=theme.Section("Home Assistant");
+            address=theme.Input("Home Assistant 주소",draft.HaAddress);
+            token=theme.Input("장기 액세스 토큰","",true);
+            AddField(homeCard,"Home Assistant 주소",address);
+            AddField(homeCard,"장기 액세스 토큰 · 비워두면 기존 값 유지",token);
+            refresh=theme.Button("연결 확인 · 기기 목록 읽기",true);
+            refresh.Click+=async(s,e)=>await ReadInventory();
+            connection=theme.Text("");
+            var homeButtons=SmartSetupTheme.Row();
+            homeButtons.Controls.Add(refresh);
+            var openRooms=theme.Button("방과 기기 열기");openRooms.Click+=(s,e)=>ShowPage(1);homeButtons.Controls.Add(openRooms);
+            SmartSetupTheme.Add(homeCard,homeButtons);SmartSetupTheme.Add(homeCard,connection);
+            SmartSetupTheme.Add(homeCard,theme.Text("Home Assistant의 프로필 → 보안에서 만든 토큰을 여기에 입력하세요. Windows 사용자 암호화로 이 PC에 보관합니다."));
+            SmartSetupTheme.Add(home,homeCard);
+            roomSettings=new SmartRoomSettings(theme,this,draft,rooms,ReadInventory);
+
+            SmartSetupTheme.Add(files,theme.Text("영상 보관",true));
+            SmartSetupTheme.Add(files,theme.Text("휴대폰에서 받은 영상과 PC에 보관할 영상을 관리하세요."));
+            var folders=theme.Section("폴더 및 영상 편집 도구");
+            inbox=theme.Input("휴대폰 전송 폴더",draft.Inbox);
+            archive=theme.Input("영상 보관 폴더",draft.Archive);
+            ffmpeg=theme.Input("FFmpeg 위치",draft.Ffmpeg);
+            AddPath(folders,"휴대폰 전송 앱이 파일을 넣는 폴더",inbox,false);
+            AddPath(folders,"PC의 원본·완성 영상 보관 폴더",archive,false);
+            AddPath(folders,"ffmpeg.exe · 같은 폴더에 ffprobe.exe가 있어야 합니다",ffmpeg,true);
+            SmartSetupTheme.Add(files,folders);
+
+            var automation=theme.Section("자동 처리");
+            mode=new ComboBox { AccessibleName="영상 편집 방식",DropDownStyle=ComboBoxStyle.DropDownList,Width=275,
+                FlatStyle=FlatStyle.Flat,BackColor=theme.Page,ForeColor=theme.Ink };
+            mode.Items.AddRange(new object[]{"영상 클립 · 원래 길이로 연결","사진 원본 · 10분으로 편집","타임랩스 영상 클립 · 10분으로 편집"});
+            mode.SelectedIndex=Math.Max(0,Array.IndexOf(VideoModes,draft.VideoMode));
+            AddField(automation,"영상 편집 방식",mode);
+            var durationHelp=theme.Text("클립을 촬영 순서로 연결합니다. 10분보다 짧으면 반복하고, 길면 빠르게 재생합니다.");
+            mode.SelectedIndexChanged+=(s,e)=>durationHelp.Visible=mode.SelectedIndex==2;
+            SmartSetupTheme.Add(automation,durationHelp);
+            durationHelp.Visible=mode.SelectedIndex==2;
+            watch=theme.Check("앱 실행 중 폴더 자동 수집",draft.WatchFolder);
+            capture=theme.Check("연결한 카메라를 약 6초마다 사진으로 수집",draft.CaptureCamera);
+            daily=theme.Check("전날 원본을 매일 예약 편집",draft.DailyJobs);
+            upload=theme.Check("완성 영상을 자동으로 비공개 업로드",draft.AutoUpload);
+            hour=new NumericUpDown { AccessibleName="매일 예약 시각",Minimum=0,Maximum=23,Width=70,
+                Value=Math.Max(0,Math.Min(23,draft.RunHour)),BackColor=theme.Page,ForeColor=theme.Ink };
+            SmartSetupTheme.Add(automation,watch);SmartSetupTheme.Add(automation,capture);SmartSetupTheme.Add(automation,daily);
+            var schedule=SmartSetupTheme.Row();
+            schedule.Controls.Add(theme.Text("매일 현지 시각"));schedule.Controls.Add(hour);schedule.Controls.Add(theme.Text("시 이후"));
+            SmartSetupTheme.Add(automation,schedule);SmartSetupTheme.Add(automation,upload);
+            SmartSetupTheme.Add(automation,theme.Text("앱과 PC가 켜져 있을 때 실행하며, 다음 실행에서 작업을 이어갑니다. 휴대폰 원본 정리는 PC에 보관된 것을 확인한 뒤 진행하세요."));
+            SmartSetupTheme.Add(files,automation);
+
+            SmartSetupTheme.Add(account,theme.Text("유튜브",true));
+            SmartSetupTheme.Add(account,theme.Text("비공개로 영상을 올릴 계정을 연결하세요."));
+            var accountCard=theme.Section("유튜브 계정");
+            google=theme.Text(String.IsNullOrEmpty(draft.OAuthTokensProtected)?"유튜브 연결 전":"유튜브 연결 정보 저장됨");
+            var import=theme.Button("Google 데스크톱 연결 파일 선택");
+            var connect=theme.Button("Google에서 내 유튜브 연결",true);
+            import.Click+=(s,e)=>ImportGoogleClient();
+            connect.Click+=async(s,e)=>await ConnectGoogle(import,connect);
+            SmartSetupTheme.Add(accountCard,google);SmartSetupTheme.Add(accountCard,import);SmartSetupTheme.Add(accountCard,connect);
+            SmartSetupTheme.Add(accountCard,theme.Text("YouTube Data API가 켜진 Google Cloud 프로젝트의 데스크톱 연결 파일(JSON)을 사용합니다. 기본 브라우저에서 로그인하고 요청 권한을 승인합니다. 자동 업로드는 영상 보관에서 설정합니다."));
+            foreach(var entry in new[]{new[]{"Hub 개인정보 안내","https://github.com/feed-mina/Workstation_Hub/blob/main/docs/privacy.md"},
+                new[]{"YouTube 서비스 약관","https://www.youtube.com/t/terms"},new[]{"Google 개인정보처리방침","https://policies.google.com/privacy"}}) {
+                string url=entry[1];
+                var link=new LinkLabel { Text=entry[0], AutoSize=true, LinkColor=theme.Accent, ActiveLinkColor=theme.Warning };
+                link.LinkClicked+=(s,e)=>Process.Start(new ProcessStartInfo(url){UseShellExecute=true});
+                SmartSetupTheme.Add(accountCard,link);
+            }
+            SmartSetupTheme.Add(account,accountCard);
+
+            var bar=new TableLayoutPanel { AutoSize=true,ColumnCount=3,RowCount=1,Dock=DockStyle.Fill,BackColor=theme.Sidebar,Margin=new Padding(0),Padding=new Padding(12,6,12,6) };
+            bar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));bar.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            footer=theme.Text("");footer.Anchor=AnchorStyles.Left;
+            save=theme.Button("설정 저장",true);save.Click+=(s,e)=>Save();
+            var cancel=theme.Button("취소");cancel.DialogResult=DialogResult.Cancel;
+            bar.Controls.Add(footer,0,0);bar.Controls.Add(cancel,1,0);bar.Controls.Add(save,2,0);
+            shell.Controls.Add(bar,1,1);CancelButton=cancel;
+
+            bool hasToken=!String.IsNullOrWhiteSpace(draft.HaTokenProtected);
+            bool hasCurrent=hasToken && current!=null && current.UpdatedUtc.HasValue &&
+                DateTime.UtcNow-current.UpdatedUtc.Value<TimeSpan.FromSeconds(30);
+            SetInventory(hasCurrent?current.Entities.Values.ToArray():new HaEntity[0],hasCurrent,
+                hasCurrent?"Home Assistant 연결됨":hasToken?"기기 목록을 읽어 주세요.":"Home Assistant 주소와 토큰을 입력하세요.");
+            address.TextChanged+=(s,e)=>ResetInventory();
+            token.TextChanged+=(s,e)=>ResetInventory();
+            ShowPage(hasToken?1:0);
+            if(hasToken && !hasCurrent)Shown+=async(s,e)=>await ReadInventory();
+        }
+
+        TableLayoutPanel AddPage(Panel host,TableLayoutPanel navigation,string title) {
+            var page=new Panel { Dock=DockStyle.Fill,AutoScroll=true,Padding=new Padding(20,15,19,14),Visible=false };
+            var content=SmartSetupTheme.Stack();page.Controls.Add(content);host.Controls.Add(page);
+            int position=pages.Count;pages.Add(page);
+            var navigationButton=theme.Button(title);
+            navigationButton.Dock=DockStyle.Top;navigationButton.TextAlign=ContentAlignment.MiddleLeft;
+            navigationButton.Click+=(s,e)=>ShowPage(position);
+            pageButtons.Add(navigationButton);SmartSetupTheme.Add(navigation,navigationButton);
+            return content;
+        }
+
+        void ShowPage(int index) {
+            for(int i=0;i<pages.Count;i++) {
+                pages[i].Visible=i==index;
+                theme.Highlight(pageButtons[i],i==index);
+            }
+            pages[index].BringToFront();
+        }
+
+        void AddField(TableLayoutPanel parent,string title,Control field) {
+            SmartSetupTheme.Add(parent,theme.Text(title));SmartSetupTheme.Add(parent,field);
+        }
+
+        void AddPath(TableLayoutPanel panel,string title,TextBox field,bool executable) {
+            AddField(panel,title,field);
+            var pick=theme.Button("찾기");
+            pick.AccessibleName=field.AccessibleName+" 찾아보기";
+            pick.Click+=(s,e)=> {
+                if(executable) {
+                    using(var dialog=new OpenFileDialog { Filter="FFmpeg|ffmpeg.exe" })
+                        if(dialog.ShowDialog(this)==DialogResult.OK)field.Text=dialog.FileName;
+                } else {
+                    using(var dialog=new FolderBrowserDialog { SelectedPath=field.Text })
+                        if(dialog.ShowDialog(this)==DialogResult.OK)field.Text=dialog.SelectedPath;
                 }
             };
-            var connect=new Button { Text="Google에서 내 유튜브 연결",AutoSize=true };
-            connect.Click+=async(s,e)=> {
-                if(String.IsNullOrEmpty(draft.OAuthClientProtected)) { google.Text="OAuth 클라이언트 JSON을 먼저 선택하세요.";return; }
-                connect.Enabled=false;import.Enabled=false;google.Text="기본 브라우저에서 직접 로그인·승인하세요.";
-                authorizing=true;
-                try { await youtube.Authorize(draft,closing.Token);if(!IsDisposed)google.Text="유튜브 연결됨 · 설정을 저장하세요."; }
-                catch(Exception) { if(!IsDisposed)google.Text="연결을 마치지 못했습니다. 계정 승인과 API 설정을 확인하세요."; }
-                finally { authorizing=false;if(!IsDisposed) { connect.Enabled=true;import.Enabled=true; } }
-            };
-            google.Text=String.IsNullOrEmpty(draft.OAuthTokensProtected)?"유튜브 연결 전":"유튜브 연결 정보 저장됨";
-            accountPanel.Controls.Add(import);accountPanel.Controls.Add(connect);accountPanel.Controls.Add(google);
-            accountPanel.Controls.Add(Note("YouTube Data API가 켜진 Google Cloud 프로젝트의 데스크톱 OAuth JSON을 사용합니다. 계정 연결은 기본 브라우저에서 사용자가 승인합니다. 업로드·내 영상 상태 확인 권한을 요청하며 비공개로 올립니다. 자동 업로드는 영상 보관 탭에서 별도로 켭니다. 연결 정보는 앱의 로컬 암호화 저장소에 보관합니다."));
-            foreach(var link in new[]{new[]{"Hub 개인정보 안내","https://github.com/feed-mina/Workstation_Hub/blob/main/docs/privacy.md"},new[]{"YouTube 서비스 약관","https://www.youtube.com/t/terms"},new[]{"Google 개인정보처리방침","https://policies.google.com/privacy"}}) {
-                string url=link[1];var label=new LinkLabel { Text=link[0],AutoSize=true };
-                label.LinkClicked+=(s,e)=>System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url){UseShellExecute=true});accountPanel.Controls.Add(label);
-            }
-            var buttons=new FlowLayoutPanel { Dock=DockStyle.Bottom,Height=46,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(5) };
-            var save=new Button { Text="설정 저장",AutoSize=true };save.Click+=(s,e)=>Save();
-            var cancel=new Button { Text="취소",DialogResult=DialogResult.Cancel };buttons.Controls.Add(save);buttons.Controls.Add(cancel);Controls.Add(buttons);buttons.BringToFront();CancelButton=cancel;
+            SmartSetupTheme.Add(panel,pick);
         }
-        static FlowLayoutPanel Panel(TabPage tab) {
-            var panel=new FlowLayoutPanel { Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true,Padding=new Padding(14) };tab.Controls.Add(panel);return panel;
+
+        void ResetInventory() {
+            SetInventory(new HaEntity[0],false,"주소 또는 토큰을 변경했어요. 기기 목록을 다시 읽어 주세요.");
         }
-        static Label Note(string text) { return new Label { Text=text,AutoSize=true,MaximumSize=new Size(810,0),Margin=new Padding(3,12,3,12) }; }
-        static void AddField(FlowLayoutPanel panel,string name,TextBox field) { panel.Controls.Add(new Label { Text=name,AutoSize=true });field.Width=810;panel.Controls.Add(field); }
-        void AddPath(FlowLayoutPanel panel,string name,TextBox field,bool executable) {
-            panel.Controls.Add(new Label { Text=name,AutoSize=true });
-            var line=new FlowLayoutPanel { Width=815,Height=32 };field.Width=720;line.Controls.Add(field);
-            var select=new Button { Text="찾기" };select.Click+=(s,e)=> {
-                if(executable) { using(var dialog=new OpenFileDialog { Filter="FFmpeg|ffmpeg.exe" })if(dialog.ShowDialog(this)==DialogResult.OK)field.Text=dialog.FileName; }
-                else { using(var dialog=new FolderBrowserDialog { SelectedPath=field.Text })if(dialog.ShowDialog(this)==DialogResult.OK)field.Text=dialog.SelectedPath; }
-            };
-            line.Controls.Add(select);panel.Controls.Add(line);
+
+        void SetInventory(ICollection<HaEntity> devices,bool ready,string status) {
+            connection.Text=ready?status+" · "+devices.Count+"개 기기를 읽었어요.":status;
+            connection.ForeColor=ready?theme.Accent:theme.Muted;
+            footer.Text=status;
+            footer.ForeColor=ready?theme.Accent:theme.Muted;
+            roomSettings.SetInventory(devices,ready,status);
         }
-        void ApplyConnection() {
-            HomeAssistantClient.BaseAddress(address.Text.Trim());draft.HaAddress=address.Text.Trim();
-            if(!String.IsNullOrWhiteSpace(token.Text))draft.HaTokenProtected=LocalData.Protect(token.Text.Trim());
-        }
-        void Save() {
+
+        async Task ReadInventory() {
+            if(reading)return;
+            reading=true;refresh.Enabled=false;save.Enabled=false;address.Enabled=false;token.Enabled=false;
+            SetInventory(new HaEntity[0],false,"Home Assistant에서 기기 목록을 읽는 중입니다.");
+            var cancellation=closing.Token;
             try {
-                if(authorizing)throw new InvalidOperationException("Google 연결이 끝난 뒤 저장하세요.");
-                rooms.EndEdit();ApplyConnection();
+                ApplyConnection();
+                if(String.IsNullOrEmpty(draft.HaTokenProtected)) {
+                    SetInventory(new HaEntity[0],false,"장기 액세스 토큰을 먼저 입력하세요.");
+                    return;
+                }
+                using(var client=new HomeAssistantClient()) {
+                    var devices=await client.ReadEntities(draft,cancellation);
+                    if(!IsDisposed && !cancellation.IsCancellationRequested)SetInventory(devices.Values,true,"Home Assistant 연결됨");
+                }
+            } catch(OperationCanceledException) {
+                if(!IsDisposed && !cancellation.IsCancellationRequested)
+                    SetInventory(new HaEntity[0],false,"Home Assistant가 "+HomeAssistantClient.TimeoutSeconds+"초 안에 응답하지 않았어요. 서버가 열리는지 확인한 뒤 다시 읽어 주세요.");
+            } catch(HttpRequestException) {
+                if(!IsDisposed && !cancellation.IsCancellationRequested)
+                    SetInventory(new HaEntity[0],false,"Home Assistant에 접속할 수 없어요. 주소나 서버 실행 상태를 확인해 주세요.");
+            } catch(Exception ex) {
+                if(!IsDisposed && !cancellation.IsCancellationRequested)SetInventory(new HaEntity[0],false,ex.Message);
+            } finally {
+                reading=false;
+                if(!IsDisposed && !cancellation.IsCancellationRequested) {
+                    refresh.Enabled=true;address.Enabled=true;token.Enabled=true;save.Enabled=!authorizing;
+                }
+            }
+        }
+
+        void ImportGoogleClient() {
+            using(var dialog=new OpenFileDialog { Filter="Google OAuth JSON|*.json" }) {
+                if(dialog.ShowDialog(this)!=DialogResult.OK)return;
+                try {
+                    draft.OAuthClientProtected=LocalData.Protect(LocalData.Encode(YouTubeArchive.ImportClient(dialog.FileName)));
+                    draft.OAuthTokensProtected="";
+                    google.Text="연결 파일을 확인했어요. Google에서 유튜브를 연결하세요.";
+                } catch(Exception ex) { google.Text=ex.Message; }
+            }
+        }
+
+        async Task ConnectGoogle(Button import,Button connect) {
+            if(authorizing)return;
+            if(String.IsNullOrEmpty(draft.OAuthClientProtected)) { google.Text="Google 데스크톱 연결 파일을 먼저 선택하세요.";return; }
+            authorizing=true;connect.Enabled=false;import.Enabled=false;save.Enabled=false;
+            google.Text="기본 브라우저에서 직접 로그인·승인하세요.";
+            var cancellation=closing.Token;
+            try {
+                await youtube.Authorize(draft,cancellation);
+                if(!IsDisposed && !cancellation.IsCancellationRequested)google.Text="유튜브 연결됨 · 설정을 저장하세요.";
+            } catch(Exception) {
+                if(!IsDisposed && !cancellation.IsCancellationRequested)google.Text="연결을 마치지 못했어요. Google 승인과 API 설정을 확인하세요.";
+            } finally {
+                authorizing=false;
+                if(!IsDisposed && !cancellation.IsCancellationRequested) { connect.Enabled=true;import.Enabled=true;save.Enabled=!reading; }
+            }
+        }
+
+        void ApplyConnection() {
+            string nextAddress=address.Text.Trim();
+            var target=HomeAssistantClient.BaseAddress(nextAddress);
+            var previousToken=original.HaTokenProtected;
+            string nextToken=token.Text.Trim();
+            if(nextToken.Length>0)draft.HaTokenProtected=LocalData.Protect(nextToken);
+            else {
+                if(!String.IsNullOrEmpty(previousToken) && !SameHomeAddress(original.HaAddress,target))
+                    throw new ArgumentException("Home Assistant 주소가 바뀌었어요. 새 주소의 토큰을 입력하세요.");
+                draft.HaTokenProtected=previousToken;
+            }
+            draft.HaAddress=nextAddress;
+        }
+
+        static bool SameHomeAddress(string oldAddress,Uri target) {
+            try { return HomeAssistantClient.BaseAddress(oldAddress).Equals(target); }
+            catch(ArgumentException) { return false; }
+            catch(UriFormatException) { return false; }
+        }
+
+        void Save() {
+            if(reading||authorizing)return;
+            try {
+                ApplyConnection();
                 string input=Path.GetFullPath(inbox.Text.Trim()).TrimEnd(Path.DirectorySeparatorChar);
                 string output=Path.GetFullPath(archive.Text.Trim()).TrimEnd(Path.DirectorySeparatorChar);
                 if(input.Equals(output,StringComparison.OrdinalIgnoreCase)||input.StartsWith(output+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)||output.StartsWith(input+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new ArgumentException("전송 폴더와 보관 폴더는 서로 겹치지 않게 선택하세요.");
-                if(draft.Rooms.Count==0||draft.Rooms.Any(r=>String.IsNullOrWhiteSpace(r.Name)||!System.Text.RegularExpressions.Regex.IsMatch(r.Id??"",@"^[a-f0-9]{32}$")))throw new ArgumentException("방 이름을 하나 이상 등록하세요.");
+                if(draft.Rooms.Count==0||draft.Rooms.Any(r=>String.IsNullOrWhiteSpace(r.Name)||!System.Text.RegularExpressions.Regex.IsMatch(r.Id??"", @"^[a-f0-9]{32}$")))throw new ArgumentException("방 이름을 확인하세요.");
                 if(!String.IsNullOrWhiteSpace(ffmpeg.Text) && (!File.Exists(ffmpeg.Text.Trim())||!File.Exists(Path.Combine(Path.GetDirectoryName(ffmpeg.Text.Trim()),"ffprobe.exe"))))throw new ArgumentException("ffmpeg.exe와 ffprobe.exe가 있는 폴더를 확인하세요.");
-                draft.Inbox=input;draft.Archive=output;draft.Ffmpeg=ffmpeg.Text.Trim();draft.WatchFolder=watch.Checked;draft.DailyJobs=daily.Checked;draft.AutoUpload=upload.Checked;draft.CaptureCamera=capture.Checked;draft.RunHour=(int)hour.Value;draft.VideoMode=mode.SelectedIndex==1?"images10":"clips";
+                draft.Inbox=input;draft.Archive=output;draft.Ffmpeg=ffmpeg.Text.Trim();draft.WatchFolder=watch.Checked;
+                draft.DailyJobs=daily.Checked;draft.AutoUpload=upload.Checked;draft.CaptureCamera=capture.Checked;
+                draft.RunHour=(int)hour.Value;draft.VideoMode=VideoModes[mode.SelectedIndex];
                 if((draft.WatchFolder||draft.DailyJobs) && String.IsNullOrEmpty(draft.Ffmpeg))throw new ArgumentException("자동 영상 작업을 켜기 전에 FFmpeg 위치를 지정하세요.");
                 if(draft.AutoUpload && String.IsNullOrEmpty(draft.OAuthTokensProtected))throw new ArgumentException("유튜브 계정을 연결한 후 자동 업로드를 켜세요.");
-                if(draft.CaptureCamera && (String.IsNullOrEmpty(draft.HaTokenProtected)||!draft.Rooms.Any(r=>!String.IsNullOrWhiteSpace(r.Camera))))throw new ArgumentException("사진 수집을 켜기 전에 HA와 수집할 카메라를 연결하세요.");
+                if(draft.CaptureCamera && (String.IsNullOrEmpty(draft.HaTokenProtected)||!draft.Rooms.Any(r=>!String.IsNullOrWhiteSpace(r.Camera))))throw new ArgumentException("사진 수집을 켜기 전에 Home Assistant와 수집할 카메라를 연결하세요.");
                 if(draft.CaptureCamera && draft.DailyJobs && draft.VideoMode!="images10")throw new ArgumentException("카메라 사진의 예약 편집은 사진 원본 · 10분 모드를 선택하세요.");
                 Value=draft;DialogResult=DialogResult.OK;Close();
-            } catch(Exception ex) { MessageBox.Show(this,ex.Message,"설정 확인",MessageBoxButtons.OK,MessageBoxIcon.Information); }
+            } catch(Exception ex) {
+                footer.Text=ex.Message;footer.ForeColor=theme.Warning;
+            }
         }
+
         protected override void OnFormClosed(FormClosedEventArgs e) { closing.Cancel();base.OnFormClosed(e); }
+        protected override void Dispose(bool disposing) { if(disposing)closing.Dispose();base.Dispose(disposing); }
     }
 }
