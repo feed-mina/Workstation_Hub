@@ -55,7 +55,7 @@ namespace MinaDesk {
         readonly Form owner;
         readonly FlowLayoutPanel roomButtons=SmartSetupTheme.Row();
         readonly Dictionary<RoomDeviceField,Label> statuses=new Dictionary<RoomDeviceField,Label>();
-        readonly TextBox name,classic,pop;
+        readonly TextBox name;
         readonly Label inventoryStatus;
         readonly Button addRoom,removeRoom,vacuumHelp;
         IEnumerable<HaEntity> inventory=new HaEntity[0];
@@ -113,11 +113,7 @@ namespace MinaDesk {
 
             AddOptions(page,"방별 청소 동작 설정",DeviceCard(RoomDeviceField.Script));
             var media=theme.Section("구글 스피커 재생목록과 CCTV");
-            classic=theme.Input("클래식 목록 주소","");pop=theme.Input("인기가요 목록 주소","");
-            classic.TextChanged+=(s,e)=> { if(!filling)selected.Classic=classic.Text.Trim(); };
-            pop.TextChanged+=(s,e)=> { if(!filling)selected.Pop=pop.Text.Trim(); };
-            SmartSetupTheme.Add(media,theme.Text("클래식 목록 주소"));SmartSetupTheme.Add(media,classic);
-            SmartSetupTheme.Add(media,theme.Text("인기가요 목록 주소"));SmartSetupTheme.Add(media,pop);
+            SmartSetupTheme.Add(media,theme.Text("유튜브 영상·재생목록 주소는 스마트홈의 구글 스피커 연결 카드에서 관리합니다."));
             SmartSetupTheme.Add(media,DeviceCard(RoomDeviceField.Camera));
             AddOptions(page,"구글 스피커 재생목록과 CCTV 설정",media);
             SelectRoom(draft.Rooms[0]);
@@ -127,7 +123,7 @@ namespace MinaDesk {
 
         void SelectRoom(RoomBinding room) {
             selected=room;filling=true;
-            name.Text=room.Name??"";classic.Text=room.Classic??"";pop.Text=room.Pop??"";
+            name.Text=room.Name??"";
             filling=false;removeRoom.Enabled=draft.Rooms.Count>1;
             roomButtons.Controls.Remove(addRoom);
             foreach(var old in roomButtons.Controls.Cast<Control>().ToArray())old.Dispose();
