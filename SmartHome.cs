@@ -11,6 +11,7 @@ namespace MinaDesk {
         readonly string configFile;
         readonly Action changed;
         readonly Action<string,string> log;
+        readonly Func<string> theme;
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer { Interval=6000 };
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly YouTubeArchive youtube=new YouTubeArchive();
@@ -18,6 +19,7 @@ namespace MinaDesk {
         ArchiveEngine archive;
         SmartSettings config;
         bool polling,configuring,disposed,executing;
+        Form settingsOwner;
         string error="";
         internal string DashboardAddress {
             get {
@@ -25,8 +27,8 @@ namespace MinaDesk {
                 catch(ArgumentException){return null;}catch(UriFormatException){return null;}
             }
         }
-        internal SmartHome(string data,Action stateChanged,Action<string,string> writeLog) {
-            changed=stateChanged;log=writeLog;configFile=Path.Combine(data,"smart-home.json");
+        internal SmartHome(string data,Action stateChanged,Action<string,string> writeLog,Func<string> currentTheme) {
+            changed=stateChanged;log=writeLog;theme=currentTheme;configFile=Path.Combine(data,"smart-home.json");
             try { config=LocalData.Read(configFile,()=>SmartSettings.New(data)); }
             catch { config=SmartSettings.New(data);error="스마트홈 설정을 읽지 못했습니다. 설정을 확인하세요."; }
             try { archive=new ArchiveEngine(data,()=>config,changed,Save,message=>log("영상 보관",message),youtube); }
@@ -40,22 +42,23 @@ namespace MinaDesk {
             try {
                 var current=ha;var configuration=config;
                 await current.Refresh(configuration,stop.Token);
-                if(disposed || current!=ha || configuring)return;
+                if(disposed || current!=ha || configuring || settingsOwner!=null)return;
                 if(config.CaptureCamera && archive!=null) {
                     foreach(var room in config.Rooms.Where(r=>!String.IsNullOrEmpty(r.Camera))) {
+                        if(settingsOwner!=null)return;
                         try { await archive.Capture(room.Id,await ha.Camera(config,room.Camera,stop.Token),DateTime.UtcNow,stop.Token); }
                         catch(OperationCanceledException) { throw; }
                         catch { error="카메라 사진 수집에 빈 구간이 생겼습니다. 연결 상태를 확인하세요."; }
                     }
                 }
-                if(archive!=null) {
+                if(archive!=null && settingsOwner==null) {
                     // A long render/upload must not stop HA state refresh or the independent capture timer.
                     var work=archive.Tick();
                     if(work.IsCompleted)await work;
                 }
             } catch(OperationCanceledException) {}
             catch { error="스마트홈 연결과 영상 설정을 확인하세요."; }
-            finally { polling=false;if(!disposed)changed(); }
+            finally { polling=false;if(!disposed) { changed();OpenPendingSettings(); } }
         }
         internal object Snapshot() {
             return new {
@@ -72,12 +75,12 @@ namespace MinaDesk {
             };
         }
         internal void Configure(Form owner) {
-            if(configuring || executing)return;
-            if(polling) { MessageBox.Show(owner,"기기 상태 확인이 끝난 뒤 설정을 다시 열어 주세요.","연결 확인 중");return; }
+            if(disposed || configuring || owner.IsDisposed)return;
+            if(polling || executing) { settingsOwner=owner;return; }
             if(archive!=null && archive.Busy) { MessageBox.Show(owner,"영상 작업이 끝난 뒤 설정을 바꿔 주세요.","영상 작업 중");return; }
             configuring=true;
             try {
-                using(var dialog=new SmartSettingsDialog(config,youtube)) {
+                using(var dialog=new SmartSettingsDialog(owner,config,youtube,theme(),ha)) {
                     if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                     LocalData.Write(configFile,dialog.Value);config=dialog.Value;
                     var previous=ha;ha=new HomeAssistantClient();previous.Dispose();error="";
@@ -85,11 +88,17 @@ namespace MinaDesk {
             } catch(Exception ex) { MessageBox.Show(owner,ex.Message,"스마트홈 설정"); }
             finally { configuring=false;if(!disposed)changed(); }
         }
+        void OpenPendingSettings() {
+            if(polling || executing || settingsOwner==null)return;
+            var owner=settingsOwner;settingsOwner=null;
+            if(owner.IsDisposed || !owner.IsHandleCreated)return;
+            owner.BeginInvoke(new Action(()=>Configure(owner)));
+        }
         internal async Task<string> Execute(Form owner,string action,string roomId,string id) {
             if(configuring || executing)throw new InvalidOperationException("현재 요청을 마친 뒤 다시 눌러 주세요.");
             executing=true;changed();
             try { return await ExecuteOne(owner,action,roomId,id); }
-            finally { executing=false;if(!disposed)changed(); }
+            finally { executing=false;if(!disposed) { changed();OpenPendingSettings(); } }
         }
         async Task<string> ExecuteOne(Form owner,string action,string roomId,string id) {
             var room=config.Rooms.FirstOrDefault(r=>r.Id==roomId);

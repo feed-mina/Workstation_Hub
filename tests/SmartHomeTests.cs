@@ -20,6 +20,42 @@ class SmartHomeTests {
     static void Check(bool condition,string name) { if(!condition)throw new Exception(name);Console.WriteLine("PASS "+name);passed++; }
     static HttpResponseMessage Json(string text,int status=200) { return new HttpResponseMessage((HttpStatusCode)status){Content=new StringContent(text,Encoding.UTF8,"application/json")}; }
     static async Task Reject(Func<Task> run,string name) { bool rejected=false;try { await run(); }catch(InvalidOperationException) { rejected=true; }catch(ArgumentException) { rejected=true; }Check(rejected,name); }
+    static async Task RoomChoices() {
+        var requestPaths=new List<string>();
+        var handler=new Handler { Run=request=> {
+            requestPaths.Add(request.RequestUri.AbsolutePath);
+            if(!request.RequestUri.AbsolutePath.EndsWith("/states"))return Task.FromResult(Json("{}",503));
+            return Task.FromResult(Json("["+
+                "{\"entity_id\":\"vacuum.living\",\"state\":\"docked\",\"attributes\":{\"friendly_name\":\"거실 로봇청소기\"}},"+
+                "{\"entity_id\":\"vacuum.bedroom\",\"state\":\"unavailable\",\"attributes\":{\"friendly_name\":\"침실 로봇청소기\"}},"+
+                "{\"entity_id\":\"binary_sensor.laptop_camera_in_use\",\"state\":\"on\",\"attributes\":{}},"+
+                "{\"entity_id\":\"binary_sensor.living_window\",\"state\":\"off\",\"attributes\":{\"device_class\":\"window\"}},"+
+                "{\"entity_id\":\"sensor.laptop_battery\",\"state\":\"50\",\"attributes\":{}},"+
+                "{\"entity_id\":\"sensor.laundry_dryer\",\"state\":\"idle\",\"attributes\":{}}]"));
+        }};
+        var settings=new SmartSettings { HaTokenProtected=LocalData.Protect("test-token") };
+        using(var client=new HomeAssistantClient(handler)) {
+            var inventory=(await client.ReadEntities(settings,CancellationToken.None)).Values;
+            Check(requestPaths.SequenceEqual(new[]{"/api/states"}),"settings lists devices even when the services endpoint is unavailable");
+            Check(RoomDeviceField.Vacuum.Find(inventory,"청소기",false,null).Single().Id=="vacuum.living","vacuum picker searches friendly names and hides offline items");
+            Check(RoomDeviceField.Vacuum.Find(inventory,"BEDROOM",true,null).Single().Id=="vacuum.bedroom","vacuum picker searches IDs and can show offline items");
+            Check(RoomDeviceField.Window.Find(inventory,"",false,null).Single().Id=="binary_sensor.living_window","window picker omits unrelated laptop sensors");
+            Check(RoomDeviceField.Dryer.Find(inventory,"",false,null).Single().Id=="sensor.laundry_dryer","dryer picker omits unrelated laptop sensors");
+            var room=settings.Rooms[0];var originalId=room.Id;
+            RoomDeviceField.Vacuum.Write(room,"vacuum.living");
+            var reloaded=LocalData.Decode<SmartSettings>(LocalData.Encode(settings));
+            Check(reloaded.Rooms[0].Id==originalId&&reloaded.Rooms[0].Vacuum=="vacuum.living"&&String.IsNullOrEmpty(reloaded.Rooms[1].Vacuum),
+                "selected entity persists in the existing room and leaves other rooms intact");
+            Check(!RoomDeviceField.Vacuum.AcceptsId("media_player.living"),"manual vacuum binding rejects another device domain");
+        }
+        using(var client=new HomeAssistantClient(new Handler { Run=request=> {
+            var cancelled=new TaskCompletionSource<HttpResponseMessage>();cancelled.SetCanceled();return cancelled.Task;
+        }})) {
+            client.UpdatedUtc=DateTime.UtcNow;
+            await client.Refresh(settings,CancellationToken.None);
+            Check(!client.UpdatedUtc.HasValue&&!String.IsNullOrEmpty(client.Status),"background timeout clears the last connected status");
+        }
+    }
     static async Task Ha() {
         int calls=0;bool offline=false;string posted=null,path=null;
         var handler=new Handler { Run=async request=> {
@@ -129,7 +165,7 @@ class SmartHomeTests {
     }
     static int Main(string[] args) {
         string folder=Path.Combine(Path.GetTempPath(),"Hub-smart-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
-        try { Ha().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }
+        try { Ha().GetAwaiter().GetResult();RoomChoices().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }
         catch(Exception ex) { Console.Error.WriteLine(ex);return 1; }
     }
 }

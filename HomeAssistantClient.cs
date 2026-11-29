@@ -19,13 +19,14 @@ namespace MinaDesk {
         internal bool Available { get { return State!="unavailable" && State!="unknown"; } }
     }
     internal sealed class HomeAssistantClient : IDisposable {
+        internal const int TimeoutSeconds=8;
         readonly HttpClient client;
         internal Dictionary<string,HaEntity> Entities=new Dictionary<string,HaEntity>();
         internal HashSet<string> Services=new HashSet<string>();
         internal string Status="Home Assistant 연결 전";
         internal DateTime? UpdatedUtc;
         internal HomeAssistantClient() : this(new HttpClientHandler { AllowAutoRedirect=false }) {}
-        internal HomeAssistantClient(HttpMessageHandler handler) { client=new HttpClient(handler) { Timeout=TimeSpan.FromSeconds(8) }; }
+        internal HomeAssistantClient(HttpMessageHandler handler) { client=new HttpClient(handler) { Timeout=TimeSpan.FromSeconds(TimeoutSeconds) }; }
         internal static Uri BaseAddress(string address) {
             Uri uri;
             if(!Uri.TryCreate(address,UriKind.Absolute,out uri) || (uri.Scheme!="http" && uri.Scheme!="https") || uri.UserInfo.Length>0 || uri.Query.Length>0 || uri.Fragment.Length>0)
@@ -43,24 +44,31 @@ namespace MinaDesk {
                 }
             }
         }
+        internal async Task<Dictionary<string,HaEntity>> ReadEntities(SmartSettings settings,CancellationToken token) {
+            var states=(IEnumerable)await Request(settings,"states",null,token);
+            var entities=new Dictionary<string,HaEntity>();
+            foreach(Dictionary<string,object> state in states) {
+                var attributes=(Dictionary<string,object>)state["attributes"];
+                string id=(string)state["entity_id"];
+                object name,features;
+                entities[id]=new HaEntity { Id=id,State=(string)state["state"],Attributes=attributes,
+                    Name=attributes.TryGetValue("friendly_name",out name)?Convert.ToString(name):id,
+                    Features=attributes.TryGetValue("supported_features",out features)?Convert.ToInt32(features):0 };
+            }
+            return entities;
+        }
         internal async Task Refresh(SmartSettings settings,CancellationToken token) {
             if(String.IsNullOrEmpty(settings.HaTokenProtected)) { Status="설정에서 Home Assistant를 연결하세요."; UpdatedUtc=null; return; }
             try {
-                var states=(IEnumerable)await Request(settings,"states",null,token);
-                var entities=new Dictionary<string,HaEntity>();
-                foreach(Dictionary<string,object> state in states) {
-                    var attributes=(Dictionary<string,object>)state["attributes"];
-                    string id=(string)state["entity_id"];
-                    object name,features;
-                    entities[id]=new HaEntity { Id=id,State=(string)state["state"],Attributes=attributes,
-                        Name=attributes.TryGetValue("friendly_name",out name)?Convert.ToString(name):id,
-                        Features=attributes.TryGetValue("supported_features",out features)?Convert.ToInt32(features):0 };
-                }
+                var entities=await ReadEntities(settings,token);
                 var services=new HashSet<string>();
                 foreach(Dictionary<string,object> domain in (IEnumerable)await Request(settings,"services",null,token))
                     foreach(string name in ((Dictionary<string,object>)domain["services"]).Keys) services.Add(domain["domain"]+"."+name);
                 Entities=entities; Services=services; UpdatedUtc=DateTime.UtcNow; Status="Home Assistant 연결됨";
-            } catch(OperationCanceledException) { throw; }
+            } catch(OperationCanceledException) {
+                if(token.IsCancellationRequested)throw;
+                Status="Home Assistant 응답 시간이 초과됐어요.";UpdatedUtc=null;
+            }
             catch(Exception ex) { Status=ex is HttpRequestException?"Home Assistant에 연결할 수 없습니다.":ex.Message; UpdatedUtc=null; }
         }
         internal HaEntity Find(string id) { HaEntity entity; return id!=null && Entities.TryGetValue(id,out entity)?entity:null; }
