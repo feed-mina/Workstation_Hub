@@ -31,6 +31,7 @@ namespace MinaDesk {
         readonly WorkHistory history;
         readonly Timer historyTimer=new Timer{Interval=5000};
         readonly Timer projectSyncTimer=new Timer{Interval=60000};
+        readonly Timer usageTimer=new Timer{Interval=10000};
         WorkEntry[] sharedHistory=new WorkEntry[0];
         string publishedId, historyStatus="이 PC", historyError;
         bool historySyncing;
@@ -89,6 +90,7 @@ namespace MinaDesk {
             save.Tick+=(s,e)=>{save.Stop();Save();};
             sample.Tick+=(s,e)=>{DeskWindow win;if(Windows.TryGetValue("pc",out win)&&win.Ready)win.Send(telemetry.Sample());};
             gpuTimer.Tick+=(s,e)=>SampleGpu();
+            usageTimer.Tick+=(s,e)=>RefreshUsage();
             if(activate!=null){instanceTimer.Tick+=(s,e)=>{if(activate.WaitOne(0))Restore(true);};instanceTimer.Start();}
             foreach(var key in Keys)if(Config.Panels[key].Enabled)Open(key);
             AddLog("작업실","앱을 시작했습니다.");
@@ -102,7 +104,7 @@ namespace MinaDesk {
             else win.Send(Snapshot());
             if(win.Key=="log")SendHistory();
             if(win.Key=="dev"){win.Send(developer.Snapshot());DeliverDeveloper(win);}
-            if(win.Key=="widgets")win.Send(developer.WidgetSnapshot());
+            if(win.Key=="widgets"){win.Send(developer.WidgetSnapshot());win.Send(developer.UsageSnapshot());}
             RefreshSampling();
             if(win.Key=="macro"){DeliverMacro(win);RefreshSkills();}
             else if(win.Key=="dev" && !Config.Panels["macro"].Enabled)RefreshSkills();
@@ -170,7 +172,7 @@ namespace MinaDesk {
             macroHandoff=null;
         }
         // A Claude macro key opens the developer window, which owns the request dialog and the answer panel.
-        void ShowDeveloper(string handoff) {
+        internal void ShowDeveloper(string handoff) {
             developerHandoff=handoff;
             ShowPanel("dev");
             DeliverDeveloper(Windows["dev"]);
@@ -193,12 +195,26 @@ namespace MinaDesk {
         internal void RefreshSampling(){
             DeskWindow win;
             commands.Sampling(!ending&&Windows.TryGetValue("macro",out win)&&win.Ready&&win.WindowState!=FormWindowState.Minimized);
+            if(WidgetsActive){if(!usageTimer.Enabled){usageTimer.Start();RefreshUsage();}}
+            else usageTimer.Stop();
             bool should=!ending&&Windows.TryGetValue("pc",out win)&&win.Ready&&win.WindowState!=FormWindowState.Minimized;
             if(should && !gpuTimer.Enabled){gpuTimer.Start();SampleGpu();}
             else if(!should)gpuTimer.Stop();
             if(should==sample.Enabled)return;
             telemetry.Reset();
             if(should){sample.Start();Windows["pc"].Send(telemetry.Sample());}else sample.Stop();
+        }
+        internal bool WidgetsActive {
+            get {DeskWindow win;return !ending&&Windows.TryGetValue("widgets",out win)&&win.Ready&&win.Visible&&win.WindowState!=FormWindowState.Minimized;}
+        }
+        async void RefreshUsage() {
+            if(!WidgetsActive)return;
+            try{await developer.RefreshUsage();}
+            catch(IOException){}catch(UnauthorizedAccessException){}
+        }
+        internal void BroadcastUsage() {
+            DeskWindow win;
+            if(!ending && Windows.TryGetValue("widgets",out win))win.Send(developer.UsageSnapshot());
         }
         async void SampleGpu(){
             if(ending||gpuReading||!gpuTimer.Enabled)return;
@@ -359,7 +375,7 @@ namespace MinaDesk {
         }
         internal void ScheduleClose(DeskWindow w){w.BeginInvoke(new Action(()=>{if(!ending&&Windows.ContainsKey(w.Key)&&Windows[w.Key]==w)Enable(w.Key,false);}));}
         protected override void ExitThreadCore(){
-            if(!ending){ending=true;projectSyncTimer.Stop();projectSyncTimer.Dispose();historyTimer.Stop();historyTimer.Dispose();save.Stop();sample.Stop();gpuTimer.Stop();gpuTimer.Dispose();instanceTimer.Stop();Save();Tray.Visible=false;
+            if(!ending){ending=true;projectSyncTimer.Stop();projectSyncTimer.Dispose();historyTimer.Stop();historyTimer.Dispose();usageTimer.Stop();usageTimer.Dispose();save.Stop();sample.Stop();gpuTimer.Stop();gpuTimer.Dispose();instanceTimer.Stop();Save();Tray.Visible=false;
                 foreach(var w in Windows.Values.ToArray())w.Dispose();Windows.Clear();
                 developer.Dispose();skills.Dispose();smart.Dispose();commands.Dispose();Tray.Dispose();menu.Dispose();save.Dispose();sample.Dispose();instanceTimer.Dispose();Chick.Dispose();}
             base.ExitThreadCore();
