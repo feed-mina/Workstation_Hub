@@ -59,7 +59,7 @@ namespace MinaDesk {
             skills=new ProjectSkills(data,()=>{if(!ending)Broadcast();},AddLog);
             commands.ProjectFolder=()=>skills.ToolFolder;
             commands.HasProject=()=>skills.HasProject;
-            smart=new SmartHome(data,()=>{if(!ending)Broadcast();},AddLog,()=>Config.Theme);
+            smart=new SmartHome(data,()=>{if(!ending)Broadcast();},AddLog,()=>Config.Theme,EnvironmentTask,commands.OpenYouTube);
             developer=new DeveloperConsole(this,skills,commands);
             Chick=new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"chick.ico"));
             menu=new ContextMenuStrip{ShowCheckMargin=true,ShowImageMargin=false};
