@@ -23,6 +23,13 @@ node tests/claude-ui.cjs   # Playwright가 없으면 건너뜁니다
 .\tests\test-skills.ps1
 ```
 
+## 보조 위젯에서 AI 사용량 확인
+
+- **AI 계정 연결**에서 두 공식 CLI의 구독 계정을 연결하면 보조 위젯에 남은 한도와 다음 리셋 시각을 표시합니다. Codex는 열 때와 위젯이 보이는 동안 5분마다 조회하며, 반환된 경우에 보유 리셋 횟수를 표시합니다. 하루 한도는 별도 24시간 한도가 제공될 때 나타납니다.
+- Claude는 **Claude 상태 줄 설정**에서 복사한 설정을 사용자 폴더의 `.claude/settings.json`에 추가하세요. Git Bash가 설치되어 있으면 Git Bash용을 사용합니다. 이미 상태 줄을 쓰는 경우 설정을 덮어쓰지 말고, 같은 입력을 `--quiet` 수집 명령과 기존 상태 줄에 각각 전달하세요. 공식 안내는 [Claude Code 상태 줄의 Windows 설정](https://code.claude.com/docs/en/statusline#windows-configuration)에서 볼 수 있습니다.
+- Claude Code가 답변을 받은 뒤 위젯에 마지막 수신 시각과 함께 표시합니다. 웹에서만 사용하면 이 값이 갱신되지 않습니다. Claude의 보유 리셋은 **보유 리셋 기록**에 직접 입력하고 사용하거나 만료된 뒤 다시 확인합니다. 수치, 확인 시각, 계정 구분용 해시는 이 PC에 저장합니다. 계정을 바꾼 뒤에는 Claude Code 세션을 새로 시작하세요.
+- Microsoft Store 설치판에서 명령을 찾을 수 없다면 Windows의 **앱 실행 별칭**에서 `workstation-hub-claude-usage.exe`가 켜져 있는지 확인하세요.
+
 ## 0.9.1.0 · 작성창에서 GitHub Actions로 Codex 실행
 
 실행 위치가 **GitHub Actions**인 프로젝트는 작성창의 요청을 비공개 실행 저장소로 보냅니다. [GitHub Actions 연결](docs/actions/README.md)

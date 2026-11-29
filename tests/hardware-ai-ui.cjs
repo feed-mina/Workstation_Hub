@@ -6,6 +6,8 @@ const path = require('node:path');
 class Element {
  constructor(tag='div'){this.tag=tag;this.children=[];this.dataset={};this.attributes={};}
  setAttribute(name,value){this.attributes[name]=value;}
+ removeAttribute(name){delete this.attributes[name];}
+ toggleAttribute(name,enabled){if(enabled)this.setAttribute(name,'');else this.removeAttribute(name);}
  append(...children){this.children.push(...children);}
  replaceChildren(...children){this.children=children;}
  querySelectorAll(tag){return this.children.flatMap(child=>[...(child.tag===tag?[child]:[]),...child.querySelectorAll(tag)]);}
@@ -67,4 +69,27 @@ assert.deepEqual(selects().map(select=>select.value),['later','new']);
 selects()[1].value='old';selects()[1].onchange();
 view.receive({...data,models:[{...recent,id:'later',title:'Later'},{...recent,latest:false},older]});
 assert.deepEqual(selects().map(select=>select.value),['later','old']);
-console.log('PASS hardware and AI UI: zero GPU counts, temperature source labels, account states and changing model comparisons');
+
+const now=Math.floor(Date.now()/1000);
+const codex={id:'codex',linked:true,status:'자동 조회',checkedAt:now,reset:0,
+ windows:[{minutes:300,remaining:68,resetsAt:now+600},{minutes:10080,remaining:0,resetsAt:now-60}]};
+const claude={id:'claude',linked:true,status:'Claude Code · 이전 수신값',manual:true,reset:1,resetAt:now,
+ windows:[{minutes:10080,remaining:40,resetsAt:null}]};
+view.receive({kind:'ai-usage-state',busy:false,providers:[codex,claude]});
+assert.equal(get('usage-native').hidden,false);
+assert.equal(get('usage-legacy').hidden,true);
+assert.match(get('usage-codex-windows').text,/68% 남음.*새 값 대기/);
+assert.match(get('usage-codex-reset').text,/^0회 · 자동 조회$/);
+assert.match(get('usage-claude-windows').text,/미제공.*40% 남음.*리셋 시각 미제공/);
+assert.equal(get('usage-claude-reset').text,'1회 · 직접 입력');
+assert.equal(get('usage-no-daily').hidden,false);
+view.receive({kind:'ai-usage-state',busy:true,providers:[{...codex,reset:null,windows:[{minutes:1440,remaining:0,resetsAt:now+300}]},claude]});
+assert.match(get('usage-codex-windows').text,/하루 한도.*0% 남음/);
+assert.equal(get('usage-codex-reset').text,'확인 불가');
+assert.equal(get('usage-no-daily').hidden,true);
+assert.equal(get('usage-refresh').disabled,true);
+view.receive({kind:'ai-usage-state',busy:false,providers:[codex,{...claude,linked:false,manual:false,windows:[],reset:null,resetAt:null}]});
+assert.equal(get('usage-manual').hidden,true);
+assert.equal(get('usage-claude-reset').text,'확인 필요');
+assert.match(get('usage-claude-windows').text,/연결 필요/);
+console.log('PASS hardware and AI UI: account states, model comparisons, quota windows, expired resets and unavailable counts');

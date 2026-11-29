@@ -154,6 +154,29 @@ button.dev-card[aria-pressed=true]{background:var(--sun);color:#153522}
 .calendar-preview li small{font-size:10px}
 .widget-buttons{margin-top:5px}
 .widget-buttons button{padding:4px 8px}
+.usage-status:empty{display:none}
+.usage-status,.usage-service small,.usage-setup-details{font-size:11px;color:var(--muted)}
+.usage-service{padding:8px 0;border-bottom:1px solid var(--desk-edge)}
+.usage-service h3{margin:0;font-size:13px;color:var(--lime)}
+.usage-claude h3{color:#aed7fc}
+.usage-service small{display:block;white-space:normal}
+.usage-window{margin-top:5px}
+.usage-window .row,.usage-reset{font-size:11px}
+.usage-window strong,.usage-reset strong{font-variant-numeric:tabular-nums;text-align:right}
+.usage-window strong[data-low]{color:#ffd4af}
+.usage-window progress{display:block;width:100%;height:6px;margin:3px 0;border:0;border-radius:6px;appearance:none;color:var(--lime);background:var(--desk-edge);overflow:hidden}
+.usage-claude progress{color:#aed7fc}
+.usage-window progress::-webkit-progress-bar{background:var(--desk-edge)}
+.usage-window progress::-webkit-progress-value{background:currentColor;border-radius:6px}
+.usage-reset{margin:6px 0 2px;padding:3px 6px;border-radius:5px;background:var(--desk-input);display:flex;justify-content:space-between;gap:5px}
+.usage-actions{justify-content:flex-start;gap:6px;flex-wrap:wrap}
+.usage-actions input{width:78px;padding:3px 5px}
+.usage-setup-details textarea,.usage-actions input{color:inherit;background:var(--desk-input);border:1px solid var(--desk-edge);border-radius:5px;font:inherit}
+.usage-setup-details textarea{display:block;width:100%;margin:3px 0 7px;padding:5px;overflow-wrap:anywhere}
+.usage-setup-details label{display:block;margin-top:4px}
+#usage-native>small{display:block;margin:5px 0}
+#usage-links,#usage-manual{margin-top:5px;font-size:11px}
+#usage-links summary,#usage-manual summary{width:fit-content;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .pc-sensors{margin:8px 0 0;padding:5px 9px;border:1px solid var(--desk-edge);border-radius:10px;background:var(--desk-surface)}
 .pc-sensors dl{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 .pc-sensors dl div{min-width:0;align-items:start}

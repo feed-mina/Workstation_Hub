@@ -50,6 +50,7 @@ namespace MinaDesk {
         readonly DeveloperCalendar calendar;
         readonly CodexModelComparison models=new CodexModelComparison();
         readonly AiAccounts accounts;
+        readonly AiUsage usage;
         readonly Hub hub;
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
         readonly Dictionary<string,DeveloperBranches> branches=new Dictionary<string,DeveloperBranches>();
@@ -65,6 +66,7 @@ namespace MinaDesk {
             weather=new DeveloperWeather(prefs,hub.DataDir,()=>hub.BroadcastDeveloper());
             calendar=new DeveloperCalendar(prefs,hub.DataDir,SendCalendar);
             accounts=new AiAccounts(prefs,hub.DataDir);
+            usage=new AiUsage(accounts,hub.DataDir,hub.BroadcastUsage);
         }
         SkillProject Project { get { return skills.Current; } }
         GitHubRepository Repo { get { return Project==null?null:Project.Repository; } }
@@ -127,6 +129,8 @@ namespace MinaDesk {
             };
         }
         internal object WidgetSnapshot() {return weather.Snapshot();}
+        internal object UsageSnapshot() {return usage.Snapshot();}
+        internal Task RefreshUsage() {return usage.Refresh(false);}
         internal object CalendarSnapshot() {return calendar.Snapshot();}
         internal string WorkSite {get{return prefs.WebAddress("web-work-cycle");}}
         void SendCalendar() {
@@ -137,9 +141,15 @@ namespace MinaDesk {
             string action=Text(message,"id");
             try {
                 if(type=="developer-ai"){
+                    string provider=Text(message,"provider");
+                    bool linked=accounts.Linked(provider??"");
                     Action send=()=>owner.Send(accounts.Snapshot());
                     send();
-                    await accounts.Handle(action,Text(message,"provider"),send);
+                    await accounts.Handle(action,provider,send);
+                    if(linked!=accounts.Linked(provider??"")) {
+                        usage.AccountChanged(provider);
+                        if(hub.WidgetsActive)await usage.Refresh(true);
+                    }else if(action=="refresh" && hub.WidgetsActive)await usage.Refresh(true);
                     return;
                 }
                 if(action=="guide"){Open(CodexModelComparison.Guide);return;}
@@ -628,6 +638,11 @@ namespace MinaDesk {
         }
         async Task HandleWidget(DeskWindow owner,string id,string input) {
             switch(id) {
+                case "usage-refresh":await usage.Refresh(true);return;
+                case "usage-claude-setup":owner.Send(usage.PrepareClaude());return;
+                case "usage-claude-save":usage.SaveManual(input??"");return;
+                case "usage-claude-clear":usage.SaveManual(null);return;
+                case "usage-accounts":hub.ShowDeveloper("ai-accounts");return;
                 case "weather":await weather.Refresh(false);return;
                 case "weather-auto":await weather.Refresh(true);return;
                 case "city":await weather.Choose(input);return;
@@ -656,7 +671,7 @@ namespace MinaDesk {
                     Open(prefs.WebAddress(id));return;
             }
         }
-        public void Dispose(){disposed=true;lifetime.Cancel();weather.Dispose();calendar.Dispose();models.Dispose();accounts.Dispose();}
+        public void Dispose(){disposed=true;lifetime.Cancel();weather.Dispose();calendar.Dispose();models.Dispose();usage.Dispose();accounts.Dispose();}
     }
 
     internal static class WindowsDownloads {

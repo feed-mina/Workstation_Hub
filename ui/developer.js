@@ -71,6 +71,8 @@
  const names={macro:'매크로 패드',pc:'PC 성능',home:'스마트홈',log:'작업 기록',dev:'개발자 컨트롤',widgets:'보조 위젯'};
  let publish,state,active='Codex',pendingAction=null,dialogScope=null,dialogBack=null,lastTabButton=null;
  let monthCursor,todayKey,clockInterval;
+ let usageSetup,usageCountdowns=[];
+ const usageTime=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  let modelIds=[];
 
  function glyph(name){
@@ -543,6 +545,74 @@
   })));
  }
  function widget(id,value){publish('developer-widget',{id,value});}
+ function usageWindowLabel(minutes){
+  if(minutes===300)return '5시간 한도';
+  if(minutes===1440)return '하루 한도';
+  if(minutes===10080)return '주간 한도';
+  return (minutes%60===0?minutes/60+'시간':minutes+'분')+' 한도';
+ }
+ function usageDuration(minutes){
+  const days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60),rest=minutes%60;
+  return [days?days+'일':'',hours?hours+'시간':'',rest?rest+'분':''].filter(Boolean).join(' ');
+ }
+ function updateUsageCountdowns(){
+  const now=Date.now();
+  for(const entry of usageCountdowns){
+   const {value,amount,meter,note}=entry;
+   if(value.resetsAt!=null&&value.resetsAt*1000<=now){
+    amount.textContent='새 값 대기';amount.removeAttribute('data-low');meter.hidden=true;
+    note.textContent='리셋 시각 지남 · '+usageTime.format(value.resetsAt*1000);
+   }else if(value.resetsAt!=null){
+    const minutes=Math.ceil((value.resetsAt*1000-now)/60000);
+    note.textContent='리셋까지 '+usageDuration(minutes)+' · '+usageTime.format(value.resetsAt*1000);
+   }
+  }
+ }
+ function renderUsage(data){
+  $('usage-native').hidden=false;$('usage-legacy').hidden=true;$('usage-links').hidden=false;
+  $('usage-refresh').hidden=false;$('usage-refresh').disabled=data.busy;
+  $('usage-status').textContent=data.busy?'사용량 확인 중':'';
+  usageCountdowns=[];
+  let hasDaily=false;
+  for(const provider of data.providers){
+   const id=provider.id,container=$('usage-'+id+'-windows');
+   const windows=new Map((provider.windows??[]).map(value=>[value.minutes,value]));
+   const lengths=new Set([300,10080,...windows.keys()]);
+   hasDaily ||= windows.has(1440);
+   $('usage-'+id+'-state').textContent=provider.status+(provider.checkedAt?' · '+usageTime.format(provider.checkedAt*1000)+' 확인':'');
+   container.replaceChildren();
+   for(const minutes of [...lengths].sort((a,b)=>a-b)){
+    const value=windows.get(minutes),label=usageWindowLabel(minutes);
+    const row=node('div','','usage-window'),head=node('div','','row'),amount=node('strong');
+    head.append(node('span',label),amount);row.append(head);container.append(row);
+    if(!value){amount.textContent=provider.linked?'미제공':'연결 필요';continue;}
+    const remaining=value.remaining;
+    amount.textContent=(remaining>0&&remaining<0.1?'<0.1':String(Math.round(remaining*10)/10))+'% 남음';
+    amount.toggleAttribute('data-low',remaining<=10);
+    const meter=node('progress'),note=node('small',value.resetsAt==null?'리셋 시각 미제공':'');
+    meter.max=100;meter.value=remaining;meter.setAttribute('aria-label',(id==='codex'?'Codex ':'Claude ')+label+' 잔량');
+    row.append(meter,note);usageCountdowns.push({value,amount,meter,note});
+   }
+   $('usage-'+id+'-reset').textContent=provider.reset==null?(id==='codex'?'확인 불가':'확인 필요'):
+    provider.reset+'회 · '+(id==='codex'?'자동 조회':'직접 입력');
+   if(id==='claude'){
+    $('usage-manual').hidden=!provider.manual;$('usage-setup').hidden=!provider.linked;
+    $('usage-claude-reset-at').hidden=!provider.resetAt;
+    if(provider.resetAt)$('usage-claude-reset-at').textContent=usageTime.format(provider.resetAt*1000)+' 기록 · 한국 시각';
+    if(!provider.manual){$('usage-manual').open=false;$('usage-reset-input').value='';}
+    if(!provider.linked){usageSetup=null;$('usage-setup-details').hidden=true;}
+   }
+  }
+  $('usage-no-daily').hidden=hasDaily;
+  updateUsageCountdowns();
+ }
+ function renderUsageSetup(){
+  if(!usageSetup)return;
+  const shell=$('usage-shell').value;
+  $('usage-setup-config').value=JSON.stringify(JSON.parse(usageSetup[shell]),null,2);
+  $('usage-setup-command').value=usageSetup[shell+'Command']+' --quiet';
+  $('usage-setup-details').hidden=false;
+ }
  const calendarSources={google:'Google',work:'Work-cycle'};
  const calendarFilters={google:true,work:true};
  const koreanDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
@@ -645,6 +715,7 @@
   const now=new Date(),key=koreanDate.format(now);
   $('widget-clock').textContent=now.toLocaleTimeString('ko-KR',{hour12:false});
   if(todayKey!==key){todayKey=key;$('widget-date').textContent=now.toLocaleDateString('ko-KR',{weekday:'long',month:'long',day:'numeric'});calendar();}
+  updateUsageCountdowns();
  }
  function setupWidgets(){
   selectedDate=koreanDate.format(new Date());monthCursor=new Date(selectedDate.slice(0,7)+'-01T00:00:00Z');
@@ -671,6 +742,12 @@
    ['web-drive','Google Drive'],['folder-work','작업 폴더'],['tool-manager','작업 관리자'],['tool-settings','Windows 설정']
   ])$('widget-dock').append(button(label,()=>widget(id)));
   for(const b of document.querySelectorAll('[data-widget]'))b.onclick=()=>widget(b.dataset.widget);
+  $('usage-shell').onchange=renderUsageSetup;
+  $('usage-save').onclick=()=>{
+   const input=$('usage-reset-input');
+   if(!input.value){input.focus();return;}
+   if(input.reportValidity())widget('usage-claude-save',input.value);
+  };
   clock();clockInterval=setInterval(clock,1000);
   const refreshInterval=setInterval(()=>{
    if(weatherStarted)widget('weather-auto');
@@ -697,8 +774,12 @@
   receive(data){
    if(data.kind==='developer-state')renderState(data);
    if(data.kind==='developer-result')renderResult(data);
-   if(data.kind==='developer-quick')quick(data.id);
+   if(data.kind==='developer-quick'){
+    if(data.id==='ai-accounts')$('dev-ai').click();else quick(data.id);
+   }
    if(data.kind==='widget-state')renderWidgets(data);
+   if(data.kind==='ai-usage-state')renderUsage(data);
+   if(data.kind==='ai-usage-setup'){usageSetup=data;renderUsageSetup();$('usage-shell').focus();}
    if(data.kind==='calendar-state')renderCalendarState(data);
    if(data.kind==='ai-account-state')renderAccounts(data);
    if(data.kind==='model-comparison')renderModels(data);

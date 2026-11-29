@@ -1,6 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text;
+using System.Threading;
 using MinaDesk;
 
 static class HardwareAiTests {
@@ -8,6 +12,35 @@ static class HardwareAiTests {
     static void Check(bool condition,string name) {
         if(!condition)throw new Exception(name);
         checks++;
+    }
+    internal static int FakeUsageServer() {
+        var expected=new Queue<string>(new[]{"initialize","initialized","account/read","account/rateLimits/read"});
+        using(var input=new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false),true)) {
+            string line;
+            int receivedCalls=0;
+            while((line=input.ReadLine())!=null) {
+                Dictionary<string,object> request;
+                try{request=LocalData.Decode<Dictionary<string,object>>(line);}
+                catch(ArgumentException){return RejectUsageRequest(receivedCalls+1,"Invalid JSON in the fake Codex server.");}
+                catch(InvalidOperationException){return RejectUsageRequest(receivedCalls+1,"Invalid JSON in the fake Codex server.");}
+                string method=AiUsageData.Text(request,"method");
+                if(expected.Count==0 || expected.Dequeue()!=method)return RejectUsageRequest(receivedCalls+1,"Unexpected method in the fake Codex server: "+method);
+                if(method=="initialized")continue;
+                receivedCalls++;
+                object result=new {};
+                if(method=="account/read")result=new {account=new {type="chatgpt",email="example@example.invalid",planType="pro"}};
+                if(method=="account/rateLimits/read") {
+                    if(request.ContainsKey("params"))return RejectUsageRequest(receivedCalls,"Unexpected parameters in the fake Codex quota query.");
+                    result=new {rateLimits=new {primary=new {usedPercent=25,windowDurationMins=1440,resetsAt=1800000000}},rateLimitResetCredits=new {availableCount=2}};
+                }
+                Console.WriteLine(LocalData.Encode(new {id=request["id"],result}));
+            }
+        }
+        return 0;
+    }
+    static int RejectUsageRequest(int id,string message) {
+        Console.WriteLine(LocalData.Encode(new {id,error=new {code=-32603,message}}));
+        return 2;
     }
     internal static int Run(string root) {
         Check(TemperatureSensors.Identify("Cpu","CPU Package",51.5).Value.celsius==51.5,"CPU sensor precision");
@@ -35,7 +68,27 @@ static class HardwareAiTests {
         Check(AiAccounts.Interpret("claude",0,"{\"loggedIn\":true,\"authMethod\":\"third_party\"}","")==AiLoginStatus.OtherAuth &&
             AiAccounts.Interpret("claude",1,"unrecognized text","")==AiLoginStatus.Unknown,"other providers and unknown output stay separate");
 
+        var quotas=LocalData.Decode<Dictionary<string,object>>(@"{""rateLimits"":{""limitId"":""codex_other"",""primary"":{""usedPercent"":10,""windowDurationMins"":40}},
+            ""rateLimitsByLimitId"":{""codex"":{""primary"":{""usedPercent"":100,""windowDurationMins"":300,""resetsAt"":1800000000},
+            ""secondary"":{""usedPercent"":20.5,""windowDurationMins"":10080}}},""rateLimitResetCredits"":{""availableCount"":0}}");
+        var windows=AiUsageData.CodexWindows(quotas);
+        Check(windows.Length==2 && windows[0].minutes==300 && windows[0].remaining==0 && windows[0].resetsAt==1800000000 &&
+            windows[1].minutes==10080 && windows[1].remaining==79.5 && windows[1].resetsAt==null,"Codex quota uses its own bucket, real window lengths and zero remaining");
+        Check(AiUsageData.CodexResets(quotas)==0 && AiUsageData.CodexResets(null)==null,"reset count differs from an unknown value");
+        quotas.Remove("rateLimitsByLimitId");
+        Check(AiUsageData.CodexWindows(quotas).Length==0,"Codex does not substitute separate quotas");
+        var claudeLimits=LocalData.Decode<Dictionary<string,object>>(@"{""five_hour"":{""used_percentage"":100.5},""seven_day"":{""used_percentage"":0,""resets_at"":1800000000}}");
+        var claudeWindows=AiUsageData.ClaudeWindows(claudeLimits);
+        Check(claudeWindows.Length==1 && claudeWindows[0].minutes==10080 && claudeWindows[0].remaining==100,"Claude skips invalid or missing quota windows");
+        var auth=LocalData.Decode<Dictionary<string,object>>(@"{""loggedIn"":true,""authMethod"":""claude.ai"",""email"":""u@example.invalid"",""orgId"":""team""}");
+        Check(AiUsageData.ClaudeAccount(auth)==AiUsageData.AccountKey("U@example.invalid","team") &&
+            AiUsageData.ClaudeAccount(auth)!=AiUsageData.AccountKey("u@example.invalid","personal"),"Claude usage file is isolated per account and organization");
+
         Directory.CreateDirectory(root);
+        Dictionary<string,object> codexAccount=null,codexUsage=null;
+        CodexLocal.ReadUsage(Assembly.GetExecutingAssembly().Location,root,account=>codexAccount=account,usage=>codexUsage=usage,CancellationToken.None).GetAwaiter().GetResult();
+        Check(AiUsageData.Text(codexAccount,"type")=="chatgpt" && AiUsageData.CodexResets(codexUsage)==2 &&
+            AiUsageData.CodexWindows(codexUsage).Single().remaining==75,"Codex protocol only initializes and reads account and quota");
         var store=new DeveloperPreferenceStore(root);
         store.Change(next=>next.AiLinks["gpt"]=true);
         Check(new DeveloperPreferenceStore(root).Value.AiLinks["gpt"],"device linkage survives restart");

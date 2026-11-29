@@ -41,21 +41,13 @@ namespace MinaDesk {
             Task.Run(async ()=>{
                 bool started=false;
                 try {
-                    var info=new ProcessStartInfo(executable,"app-server --listen stdio://"){
-                        WorkingDirectory=folder,UseShellExecute=false,CreateNoWindow=true,
-                        RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
-                        StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8
-                    };
-                    using(var process=new Process{StartInfo=info})
+                    using(var process=AppServer(executable,folder))
                     using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop)) {
                         timeout.CancelAfter(TimeSpan.FromSeconds(35));
-                        process.ErrorDataReceived+=(sender,line)=>{};
                         process.Start();
                         process.BeginErrorReadLine();
                         using(timeout.Token.Register(()=>Stop(process))) try {
-                            var server=new Connection(process);
-                            await server.Request("initialize",new {clientInfo=new {name="workstation_hub",title="Workstation Hub",version="1"}});
-                            await server.Send(new {method="initialized"});
+                            var server=await Initialize(process);
                             var config=new Dictionary<string,object>();
                             if(effort!=null)config.Add("model_reasoning_effort",effort);
                             var thread=await server.Request("thread/start",new {cwd=folder,model,config,ephemeral=false});
@@ -86,6 +78,41 @@ namespace MinaDesk {
                 }
             });
             return accepted.Task;
+        }
+
+        internal static async Task ReadUsage(string executable,string folder,Action<Dictionary<string,object>> onAccount,
+                                             Action<Dictionary<string,object>> onUsage,CancellationToken stop) {
+            using(var process=AppServer(executable,folder))
+            using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop)) {
+                timeout.CancelAfter(TimeSpan.FromSeconds(12));
+                timeout.Token.ThrowIfCancellationRequested();
+                process.Start();
+                using(timeout.Token.Register(()=>Stop(process))) try {
+                    process.BeginErrorReadLine();
+                    var server=await Initialize(process).ConfigureAwait(false);
+                    var account=Field(await server.Request("account/read",new {refreshToken=false}).ConfigureAwait(false),"account") as Dictionary<string,object>;
+                    onAccount(account);
+                    if(Text(account,"type")=="chatgpt")
+                        onUsage(await server.Request("account/rateLimits/read",null).ConfigureAwait(false));
+                } finally {Stop(process);}
+            }
+        }
+
+        static Process AppServer(string executable,string folder) {
+            var process=new Process{StartInfo=new ProcessStartInfo(executable,"app-server --listen stdio://"){
+                WorkingDirectory=folder,UseShellExecute=false,CreateNoWindow=true,
+                RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8
+            }};
+            process.ErrorDataReceived+=(sender,line)=>{};
+            return process;
+        }
+
+        static async Task<Connection> Initialize(Process process) {
+            var server=new Connection(process);
+            await server.Request("initialize",new {clientInfo=new {name="workstation_hub",title="Workstation Hub",version="1"}}).ConfigureAwait(false);
+            await server.Send(new {method="initialized"}).ConfigureAwait(false);
+            return server;
         }
 
         static void Stop(Process process) {
@@ -125,7 +152,7 @@ namespace MinaDesk {
             }
             internal async Task<Dictionary<string,object>> Request(string method,object parameters) {
                 int id=++nextId;
-                await Send(new {id,method,@params=parameters});
+                await Send(parameters==null?(object)new {id,method}:new {id,method,@params=parameters});
                 while(true) {
                     var reply=await Read();
                     if(!Equals(Field(reply,"id"),id) || Text(reply,"method")!=null) {
