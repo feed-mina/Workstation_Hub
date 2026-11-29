@@ -13,3 +13,5 @@
 #room-dialog .step button{min-width:32px;min-height:32px}
 #history li{grid-template-columns:clamp(78px,22%,135px) minmax(66px,20%) minmax(0,1fr);overflow-wrap:anywhere}
 
+
+.playback-title{display:block;overflow-wrap:anywhere}

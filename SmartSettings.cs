@@ -32,6 +32,7 @@ namespace MinaDesk {
         public string Vacuum { get; set; }
         public string CleanScript { get; set; }
         public string Speaker { get; set; }
+        public List<YouTubeSource> YouTubeSources { get; set; }
         public string Classic { get; set; }
         public string Pop { get; set; }
         public string Window { get; set; }

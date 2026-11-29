@@ -66,7 +66,7 @@ class SmartHomeTests {
                 "{\"entity_id\":\"light.desk\",\"state\":\"on\",\"attributes\":{\"brightness\":128,\"supported_color_modes\":[\"brightness\"]}},"+
                 "{\"entity_id\":\"climate.studio\",\"state\":\"cool\",\"attributes\":{\"hvac_modes\":[\"off\",\"cool\"],\"supported_features\":1,\"temperature\":23,\"min_temp\":18,\"max_temp\":23.5,\"target_temp_step\":1}}]");
             return Json("[{\"domain\":\"vacuum\",\"services\":{\"start\":{},\"pause\":{},\"return_to_base\":{}}},{\"domain\":\"script\",\"services\":{\"turn_on\":{}}},{\"domain\":\"music_assistant\",\"services\":{\"play_media\":{}}},"+
-                "{\"domain\":\"light\",\"services\":{\"turn_on\":{},\"turn_off\":{}}},"+
+                "{\"domain\":\"media_player\",\"services\":{\"media_stop\":{}}},{\"domain\":\"light\",\"services\":{\"turn_on\":{},\"turn_off\":{}}},"+
                 "{\"domain\":\"climate\",\"services\":{\"set_hvac_mode\":{},\"set_temperature\":{}}}]");
         }};
         var settings=new SmartSettings { HaAddress="http://127.0.0.1:8123",HaTokenProtected=LocalData.Protect("test-token") };
@@ -79,6 +79,12 @@ class SmartHomeTests {
             Check(path=="/api/services/script/turn_on"&&posted.Contains("script.bedroom"),"room uses mapped script");
             await ha.Execute(settings,room,"classic",CancellationToken.None);
             Check(path=="/api/services/music_assistant/play_media"&&posted.Contains("library://playlist/1")&&posted.Contains("playlist"),"music uses configured playlist");
+            await ha.PlayMusic(settings,room.Speaker,"ytmusic://track/AbCdEfG1234","track",CancellationToken.None);
+            Check(path=="/api/services/music_assistant/play_media"&&posted.Contains("ytmusic://track/AbCdEfG1234")&&posted.Contains("media_player.nest"),
+                "selected track is sent through Music Assistant to the configured speaker");
+            Check(ha.CanStopMusic(room.Speaker),"registered speakers advertise a usable stop action");
+            await ha.Execute(settings,room,"music-stop",CancellationToken.None);
+            Check(path=="/api/services/media_player/media_stop"&&posted.Contains("media_player.nest"),"stop targets the same configured speaker");
             Check(ha.Find(room.Lamp).BrightnessPercent==50,"brightness 0-255 is displayed as a percentage");
             await ha.Execute(settings,room,"lamp-brightness",CancellationToken.None,"42");
             Check(path=="/api/services/light/turn_on"&&posted.Contains("\"brightness_pct\":42")&&posted.Contains("light.desk"),"brightness is sent to the configured desk lamp");
@@ -96,7 +102,28 @@ class SmartHomeTests {
             Check(!ha.UpdatedUtc.HasValue&&!ha.Can(room.Vacuum,8192),"disconnect disables cached controls");
             await Reject(()=>ha.Execute(settings,room,"shell",CancellationToken.None),"unlisted action rejected");
             await Reject(()=>ha.Execute(settings,room,"cool-on",CancellationToken.None),"disconnected cooling command is rejected");
-            Check(calls==6,"no unintended command after failures");
+            Check(calls==8,"no unintended command after failures");
+        }
+    }
+    static void PlaybackLinks() {
+        var room=new RoomBinding {Classic="https://youtu.be/AbCdEfG1234?list=PLdemo12&si=ignored",Pop="https://www.youtube.com/watch?v=AbCdEfG1234&list=PLdemo12"};
+        var links=YouTubeSource.ForRoom(room).ToList();
+        Check(links.Count==1 && links[0].Address=="https://www.youtube.com/watch?v=AbCdEfG1234&list=PLdemo12","legacy duplicates are normalized per room");
+        string video,list,type;
+        Check(links[0].TryVideo(out video,out list) && video=="AbCdEfG1234" && list=="PLdemo12","selected video keeps its playlist");
+        Check(links[0].MusicAddress(true,out type)==null,"normal YouTube videos are not sent as audio");
+        room.YouTubeSources=new List<YouTubeSource>();
+        var persisted=LocalData.Decode<RoomBinding>(LocalData.Encode(room));
+        Check(!YouTubeSource.ForRoom(persisted).Any(),"removed legacy links do not reappear after restart");
+        var music=new YouTubeSource {Address=YouTubeSource.Normalize("https://music.youtube.com/watch?v=AbCdEfG1234&list=PLdemo12")};
+        Check(music.MusicAddress(false,out type)=="ytmusic://track/AbCdEfG1234" && type=="track","chosen YouTube Music track is sent as a track");
+        music.Address=YouTubeSource.Normalize("https://music.youtube.com/playlist?list=PLdemo12");
+        Check(music.MusicAddress(false,out type)=="ytmusic://playlist/PLdemo12" && type=="playlist","YouTube Music playlist is sent as a playlist");
+        foreach(string url in new[]{"https://youtube.com.example.org/watch?v=AbCdEfG1234","https://www.youtube.com/playlist?list=WL",
+            "https://www.youtube.com/feed/you","https://www.youtube.com/watch?list=PLdemo12","http://www.youtube.com/watch?v=AbCdEfG1234"}) {
+            bool rejected=false;
+            try {YouTubeSource.Normalize(url);} catch(ArgumentException) {rejected=true;}
+            Check(rejected,"unsupported source rejected: "+url);
         }
     }
     static SmartSettings Google() { return new SmartSettings { OAuthTokensProtected=LocalData.Protect(LocalData.Encode(new GoogleTokens { Access="test",Refresh="test-refresh",ExpiresUtc=DateTime.UtcNow.AddHours(1) })) }; }
@@ -234,7 +261,7 @@ class SmartHomeTests {
 
     static int Main(string[] args) {
         string folder=Path.Combine(Path.GetTempPath(),"Hub-smart-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
-        try { Ha().GetAwaiter().GetResult();RoomChoices().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }
+        try { PlaybackLinks();Ha().GetAwaiter().GetResult();RoomChoices().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }
         catch(Exception ex) { Console.Error.WriteLine(ex);return 1; }
     }
 }
