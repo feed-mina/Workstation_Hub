@@ -165,7 +165,6 @@ async function boot(){
  if(key==='home'){await loadScript('smart-home.js');setupHome();await loadScript('room.js');$('badge').textContent='방별 연결';}
  if(key==='log')$('history-settings').onclick=()=>send('history-settings');
  channel.addEventListener('message',({data})=>{
-   if(data.kind==='state'||data.kind==='theme')document.body.classList.toggle('neon',data.theme==='neon');
    if(data.kind==='state')paint(data);
    if(data.kind==='sample'&&key==='pc')sample(data);
    if(data.kind==='history'&&key==='log'){

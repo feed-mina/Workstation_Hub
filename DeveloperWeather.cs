@@ -20,6 +20,7 @@ namespace MinaDesk {
     public sealed class WidgetWeatherForecast {
         public string temperature { get; set; }
         public string description { get; set; }
+        public string code { get; set; }
         public WidgetWeatherDay[] days { get; set; }
         public long updatedMs { get; set; }
     }
@@ -161,7 +162,18 @@ namespace MinaDesk {
             }).ToArray();
             if(days.Any(day=>day.date=="—"))throw new ForecastError("예보 날짜 형식 오류");
             return new WidgetWeatherForecast{temperature=Temperature(Get(latest,"temperature_2m")),
-                description=Description(Get(latest,"weather_code")),days=days,updatedMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()};
+                description=Description(Get(latest,"weather_code")),code=Code(Get(latest,"weather_code")),days=days,updatedMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()};
+        }
+        static string Code(object value) {
+            int code;
+            return value!=null && Int32.TryParse(Convert.ToString(value,CultureInfo.InvariantCulture),NumberStyles.Integer,CultureInfo.InvariantCulture,out code)?code.ToString(CultureInfo.InvariantCulture):null;
+        }
+        // 창 제목 이모지용: 선택한 지역의 마지막 예보 (없으면 null)
+        internal WidgetWeatherForecast Current {
+            get {
+                var value=Cached(City);
+                return value!=null && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-value.updatedMs<6*60*60*1000?value:null;
+            }
         }
         static object Get(Dictionary<string,object> item,string key) {
             object value;return item!=null && item.TryGetValue(key,out value)?value:null;

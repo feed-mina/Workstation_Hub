@@ -64,8 +64,9 @@ class DesktopSmoke {
         await Dom("dev","document.getElementById('dev-result-summary').textContent.includes('GitHub 저장소가 연결된 프로젝트')","GitHub requires a repository instead of showing sample data");
         await Js("dev","document.getElementById('dev-tab-0').click();document.querySelector('[data-card=model]').click();document.querySelector('#dev-dialog-content select').value='GPT-6.2 Sol';document.querySelector('#dev-dialog-actions button').click()");
         await Dom("dev","document.getElementById('dev-context-line').textContent.includes('GPT-6.2 Sol')","model preference saved");
-        await Js("dev","document.getElementById('dev-theme').click()");
-        await Dom("widgets","document.body.classList.contains('neon')","theme reaches independent windows");
+        await Dom("dev","!document.getElementById('dev-theme')&&!!document.getElementById('tt-wash')","no theme button; time theme layer present");
+        await Dom("widgets","!!document.getElementById('tt-wash')&&getComputedStyle(document.documentElement).getPropertyValue('--tt-tint').trim().length>0","time theme reaches independent windows");
+        Check(hub.Windows["macro"].Text.EndsWith(" · Mini Workstation Hub")&&!hub.Windows["pc"].Text.Contains("Mini Workstation Hub")&&hub.Windows["pc"].Text.StartsWith("PC 성능  "),"only the macro pad keeps the hub name; other titles show time-of-day emoji");
         foreach(string layout in new[]{"original","focus","extended"}) {
             hub.ChangeLayout(layout);
             await Wait(()=>hub.Windows.Count==(layout=="original"?4:6)&&hub.Windows.Values.All(form=>form.Ready),layout+" independent windows");
@@ -121,7 +122,7 @@ class DesktopSmoke {
         hub.Toggles["macro"].PerformClick();await Wait(()=>hub.Windows["macro"].Ready,"reopen macro");
         await Dom("macro","document.querySelector('[data-key=vscode] b').textContent==='작업 앱'","new process restores edited key name");
         hub.Toggles["dev"].PerformClick();await Wait(()=>hub.Windows["dev"].Ready,"reopen developer control");
-        await Dom("dev","document.body.classList.contains('neon')&&document.getElementById('dev-context-line').textContent.includes('GPT-6.2 Sol')","new process restores theme and developer preference");
+        await Dom("dev","!!document.getElementById('tt-wash')&&document.getElementById('dev-context-line').textContent.includes('GPT-6.2 Sol')","new process keeps time theme and restores developer preference");
         passed.Add("PASS");Report();
     }
     [STAThread]static int Main(string[] args){

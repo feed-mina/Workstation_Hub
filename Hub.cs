@@ -32,6 +32,7 @@ namespace MinaDesk {
         readonly Timer historyTimer=new Timer{Interval=5000};
         readonly Timer projectSyncTimer=new Timer{Interval=60000};
         readonly Timer usageTimer=new Timer{Interval=10000};
+        readonly Timer themeTimer=new Timer{Interval=30000};
         WorkEntry[] sharedHistory=new WorkEntry[0];
         string publishedId, historyStatus="이 PC", historyError;
         bool historySyncing;
@@ -78,10 +79,6 @@ namespace MinaDesk {
             layouts.DropDownItems.Add("6창 확장",null,(s,e)=>ChangeLayout("extended"));
             layouts.DropDownItems.Add("개발자 모드",null,(s,e)=>ChangeLayout("focus"));
             menu.Items.Add(layouts);
-            var themes=new ToolStripMenuItem("테마");
-            themes.DropDownItems.Add("기존 녹색",null,(s,e)=>ChangeTheme("green"));
-            themes.DropDownItems.Add("네온",null,(s,e)=>ChangeTheme("neon"));
-            menu.Items.Add(themes);
             menu.Items.Add("매크로 설정",null,(s,e)=>{DeskWindow owner;if(Windows.TryGetValue("macro",out owner))commands.Configure(owner);else{Enable("macro",true);commands.Configure(Windows["macro"]);}});
             menu.Items.Add("스마트홈 연결",null,(s,e)=>{if(!Config.Panels["home"].Enabled)Enable("home",true);smart.Configure(Windows["home"]);});
             menu.Items.Add("작업실 종료",null,(s,e)=>ExitThread());
@@ -96,12 +93,12 @@ namespace MinaDesk {
             AddLog("작업실","앱을 시작했습니다.");
             historyTimer.Tick+=(s,e)=>SyncHistory();historyTimer.Start();SyncHistory();
             projectSyncTimer.Tick+=async(s,e)=>await skills.SyncBackground();projectSyncTimer.Start();
+            themeTimer.Tick+=(s,e)=>ApplyTimeTheme();themeTimer.Start();
         }
         internal void Remember(string key,Rectangle bounds) {if(ending)return;Config.Panels[key].Remember(bounds);save.Stop();save.Start();}
         void Save(){try{Config.Save(file);}catch(IOException){Tray.Text="Mini Workstation Hub · 창 설정 저장 실패";}catch(UnauthorizedAccessException){Tray.Text="Mini Workstation Hub · 창 설정 저장 권한 확인";}}
         internal void Ready(DeskWindow win) {
-            if(Settings.IsExtension(win.Key))win.Send(new{kind="theme",theme=Config.Theme});
-            else win.Send(Snapshot());
+            if(!Settings.IsExtension(win.Key))win.Send(Snapshot());
             if(win.Key=="log")SendHistory();
             if(win.Key=="dev"){win.Send(developer.Snapshot());DeliverDeveloper(win);}
             if(win.Key=="widgets"){
@@ -153,11 +150,12 @@ namespace MinaDesk {
             ResetPositions();
             Broadcast();
         }
-        internal void ChangeTheme(string theme) {
-            if(ending || (theme!="green" && theme!="neon") || Config.Theme==theme)return;
-            Config.Theme=theme;
-            foreach(var win in Windows.Values)win.ApplyTheme(theme);
-            Save();Broadcast();
+        // 테마는 고르지 않는다. PC 시각을 따라 제목 표시줄 색과 창 제목(시간대·날씨 이모지)이 저절로 바뀐다.
+        internal WidgetWeatherForecast CurrentWeather{get{return developer==null?null:developer.CurrentWeather;}}
+        void ApplyTimeTheme() {
+            if(ending)return;
+            var now=DateTime.Now;var weather=CurrentWeather;
+            foreach(var win in Windows.Values)if(!win.IsDisposed)win.ApplyTimeTheme(now,weather);
         }
         void ShowPanel(string key) {
             if(!Config.Panels[key].Enabled)Enable(key,true);
@@ -235,10 +233,7 @@ namespace MinaDesk {
         object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),claudeButtons=true,skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
         void Broadcast(){
             var state=Snapshot();
-            foreach(var w in Windows.Values) {
-                if(Settings.IsExtension(w.Key))w.Send(new{kind="theme",theme=Config.Theme});
-                else w.Send(state);
-            }
+            foreach(var w in Windows.Values)if(!Settings.IsExtension(w.Key))w.Send(state);
             BroadcastDeveloper();
         }
         internal void BroadcastDeveloper() {
@@ -379,7 +374,7 @@ namespace MinaDesk {
         }
         internal void ScheduleClose(DeskWindow w){w.BeginInvoke(new Action(()=>{if(!ending&&Windows.ContainsKey(w.Key)&&Windows[w.Key]==w)Enable(w.Key,false);}));}
         protected override void ExitThreadCore(){
-            if(!ending){ending=true;projectSyncTimer.Stop();projectSyncTimer.Dispose();historyTimer.Stop();historyTimer.Dispose();usageTimer.Stop();usageTimer.Dispose();save.Stop();sample.Stop();gpuTimer.Stop();gpuTimer.Dispose();instanceTimer.Stop();Save();Tray.Visible=false;
+            if(!ending){ending=true;themeTimer.Stop();themeTimer.Dispose();projectSyncTimer.Stop();projectSyncTimer.Dispose();historyTimer.Stop();historyTimer.Dispose();usageTimer.Stop();usageTimer.Dispose();save.Stop();sample.Stop();gpuTimer.Stop();gpuTimer.Dispose();instanceTimer.Stop();Save();Tray.Visible=false;
                 foreach(var w in Windows.Values.ToArray())w.Dispose();Windows.Clear();
                 developer.Dispose();skills.Dispose();smart.Dispose();commands.Dispose();Tray.Dispose();menu.Dispose();save.Dispose();sample.Dispose();instanceTimer.Dispose();Chick.Dispose();}
             base.ExitThreadCore();
