@@ -62,11 +62,15 @@ class SmartHomeTests {
             Check(request.Headers.Authorization.Scheme=="Bearer","HA bearer header");
             if(offline)return Json("{}",503);
             if(request.Method==HttpMethod.Post) { calls++;posted=await request.Content.ReadAsStringAsync();path=request.RequestUri.AbsolutePath;return Json("[]"); }
-            if(request.RequestUri.AbsolutePath.EndsWith("states"))return Json("[{\"entity_id\":\"vacuum.robot\",\"state\":\"docked\",\"attributes\":{\"supported_features\":8212}},{\"entity_id\":\"script.bedroom\",\"state\":\"off\",\"attributes\":{}},{\"entity_id\":\"media_player.nest\",\"state\":\"idle\",\"attributes\":{\"supported_features\":4608}},{\"entity_id\":\"binary_sensor.window\",\"state\":\"unknown\",\"attributes\":{}}]");
-            return Json("[{\"domain\":\"vacuum\",\"services\":{\"start\":{},\"pause\":{},\"return_to_base\":{}}},{\"domain\":\"script\",\"services\":{\"turn_on\":{}}},{\"domain\":\"music_assistant\",\"services\":{\"play_media\":{}}}]");
+            if(request.RequestUri.AbsolutePath.EndsWith("states"))return Json("[{\"entity_id\":\"vacuum.robot\",\"state\":\"docked\",\"attributes\":{\"supported_features\":8212}},{\"entity_id\":\"script.bedroom\",\"state\":\"off\",\"attributes\":{}},{\"entity_id\":\"media_player.nest\",\"state\":\"idle\",\"attributes\":{\"supported_features\":4608}},{\"entity_id\":\"binary_sensor.window\",\"state\":\"unknown\",\"attributes\":{}},"+
+                "{\"entity_id\":\"light.desk\",\"state\":\"on\",\"attributes\":{\"brightness\":128,\"supported_color_modes\":[\"brightness\"]}},"+
+                "{\"entity_id\":\"climate.studio\",\"state\":\"cool\",\"attributes\":{\"hvac_modes\":[\"off\",\"cool\"],\"supported_features\":1,\"temperature\":23,\"min_temp\":18,\"max_temp\":23.5,\"target_temp_step\":1}}]");
+            return Json("[{\"domain\":\"vacuum\",\"services\":{\"start\":{},\"pause\":{},\"return_to_base\":{}}},{\"domain\":\"script\",\"services\":{\"turn_on\":{}}},{\"domain\":\"music_assistant\",\"services\":{\"play_media\":{}}},"+
+                "{\"domain\":\"light\",\"services\":{\"turn_on\":{},\"turn_off\":{}}},"+
+                "{\"domain\":\"climate\",\"services\":{\"set_hvac_mode\":{},\"set_temperature\":{}}}]");
         }};
         var settings=new SmartSettings { HaAddress="http://127.0.0.1:8123",HaTokenProtected=LocalData.Protect("test-token") };
-        var room=new RoomBinding { Vacuum="vacuum.robot",CleanScript="script.bedroom",Speaker="media_player.nest",Classic="library://playlist/1" };
+        var room=new RoomBinding { Vacuum="vacuum.robot",CleanScript="script.bedroom",Speaker="media_player.nest",Classic="library://playlist/1",Lamp="light.desk",Climate="climate.studio" };
         using(var ha=new HomeAssistantClient(handler)) {
             await ha.Refresh(settings,CancellationToken.None);
             Check(ha.Can(room.Vacuum,8192)&&ha.ScriptReady(room.CleanScript),"capabilities from HA");
@@ -75,13 +79,24 @@ class SmartHomeTests {
             Check(path=="/api/services/script/turn_on"&&posted.Contains("script.bedroom"),"room uses mapped script");
             await ha.Execute(settings,room,"classic",CancellationToken.None);
             Check(path=="/api/services/music_assistant/play_media"&&posted.Contains("library://playlist/1")&&posted.Contains("playlist"),"music uses configured playlist");
+            Check(ha.Find(room.Lamp).BrightnessPercent==50,"brightness 0-255 is displayed as a percentage");
+            await ha.Execute(settings,room,"lamp-brightness",CancellationToken.None,"42");
+            Check(path=="/api/services/light/turn_on"&&posted.Contains("\"brightness_pct\":42")&&posted.Contains("light.desk"),"brightness is sent to the configured desk lamp");
+            await ha.Execute(settings,room,"lamp-brightness",CancellationToken.None,"0");
+            Check(path=="/api/services/light/turn_off","zero brightness turns the configured light off");
+            await Reject(()=>ha.Execute(settings,room,"lamp-brightness",CancellationToken.None,"101"),"invalid brightness is rejected");
+            await ha.Execute(settings,room,"cool-warmer",CancellationToken.None);
+            Check(path=="/api/services/climate/set_temperature"&&posted.Contains("\"temperature\":23.5")&&posted.Contains("climate.studio"),"temperature stays within the cooling device limits");
+            await ha.Execute(settings,room,"cool-off",CancellationToken.None);
+            Check(path=="/api/services/climate/set_hvac_mode"&&posted.Contains("\"hvac_mode\":\"off\""),"cooling off selects the device's off mode");
             ha.UpdatedUtc=DateTime.UtcNow.AddMinutes(-1);
             await Reject(()=>ha.Execute(settings,room,"start",CancellationToken.None),"stale state blocks commands");
             Check(!ha.ScriptReady(room.CleanScript),"stale scripts disabled");
             offline=true;await ha.Refresh(settings,CancellationToken.None);
             Check(!ha.UpdatedUtc.HasValue&&!ha.Can(room.Vacuum,8192),"disconnect disables cached controls");
             await Reject(()=>ha.Execute(settings,room,"shell",CancellationToken.None),"unlisted action rejected");
-            Check(calls==2,"no unintended command after failures");
+            await Reject(()=>ha.Execute(settings,room,"cool-on",CancellationToken.None),"disconnected cooling command is rejected");
+            Check(calls==6,"no unintended command after failures");
         }
     }
     static SmartSettings Google() { return new SmartSettings { OAuthTokensProtected=LocalData.Protect(LocalData.Encode(new GoogleTokens { Access="test",Refresh="test-refresh",ExpiresUtc=DateTime.UtcNow.AddHours(1) })) }; }
