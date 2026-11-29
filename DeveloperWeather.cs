@@ -2,79 +2,166 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace MinaDesk {
+    public sealed class WidgetWeatherDay {
+        public string date { get; set; }
+        public string description { get; set; }
+        public string high { get; set; }
+        public string low { get; set; }
+    }
+
+    public sealed class WidgetWeatherForecast {
+        public string temperature { get; set; }
+        public string description { get; set; }
+        public WidgetWeatherDay[] days { get; set; }
+        public long updatedMs { get; set; }
+    }
+
     internal sealed class DeveloperWeather : IDisposable {
-        static readonly Dictionary<string,string> Cities=new Dictionary<string,string> {
-            {"서울","latitude=37.5665&longitude=126.9780"},{"인천","latitude=37.4563&longitude=126.7052"},
-            {"수원","latitude=37.2636&longitude=127.0286"},{"대전","latitude=36.3504&longitude=127.3845"},
-            {"대구","latitude=35.8714&longitude=128.6014"},{"광주","latitude=35.1595&longitude=126.8526"},
-            {"부산","latitude=35.1796&longitude=129.0756"},{"제주","latitude=33.4996&longitude=126.5312"}
-        };
+        const string DefaultCity="시흥 배곧";
         const string Forecast="https://api.open-meteo.com/v1/forecast?";
         const string Fields="&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FSeoul&forecast_days=7";
+        static readonly Dictionary<string,string> Cities=new Dictionary<string,string> {
+            {DefaultCity,"latitude=37.37&longitude=126.73"},{"수원","latitude=37.2636&longitude=127.0286"},
+            {"서울","latitude=37.5665&longitude=126.9780"},{"인천","latitude=37.4563&longitude=126.7052"},
+            {"대전","latitude=36.3504&longitude=127.3845"},{"대구","latitude=35.8714&longitude=128.6014"},
+            {"광주","latitude=35.1595&longitude=126.8526"},{"부산","latitude=35.1796&longitude=129.0756"},
+            {"제주","latitude=33.4996&longitude=126.5312"}
+        };
+        sealed class ForecastError : Exception {
+            internal readonly bool Retry;
+            internal ForecastError(string message,bool retry=false):base(message){Retry=retry;}
+        }
+
         readonly DeveloperPreferenceStore prefs;
         readonly Action changed;
-        readonly HttpClient http=new HttpClient{Timeout=TimeSpan.FromSeconds(12)};
-        readonly CancellationTokenSource stop=new CancellationTokenSource();
-        object current,days;
-        DateTimeOffset? readAt;
-        DateTime nextRequest;
+        readonly string file;
+        readonly HttpClient http;
+        readonly Dictionary<string,WidgetWeatherForecast> cache;
+        readonly Dictionary<string,DateTimeOffset> retryAfter=new Dictionary<string,DateTimeOffset>();
+        CancellationTokenSource request;
         string status;
-        bool busy,disposed;
+        bool disposed,failed;
+
         string City {
             get {
-                var city=prefs.Value.City;
-                return city!=null && Cities.ContainsKey(city)?city:null;
+                string city=prefs.Value.City??DefaultCity;
+                return Cities.ContainsKey(city)?city:null;
             }
         }
-        internal DeveloperWeather(DeveloperPreferenceStore prefs,Action changed){this.prefs=prefs;this.changed=changed;}
+        static string Label(string city) {return city==DefaultCity||city=="수원"?"경기 · "+city:city;}
+        WidgetWeatherForecast Cached(string city) {
+            WidgetWeatherForecast value;
+            return city!=null && cache.TryGetValue(city,out value) && value!=null && value.days!=null &&
+                value.days.Length==7 && value.days.All(day=>day!=null) && value.updatedMs>0 && value.updatedMs<=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()?value:null;
+        }
+        internal DeveloperWeather(DeveloperPreferenceStore prefs,string data,Action changed,HttpMessageHandler handler=null) {
+            this.prefs=prefs;this.changed=changed;
+            file=Path.Combine(data,"widget-weather.json");
+            http=handler==null?new HttpClient():new HttpClient(handler);
+            http.Timeout=TimeSpan.FromSeconds(12);
+            http.MaxResponseContentBufferSize=128*1024;
+            try {cache=LocalData.Read<Dictionary<string,WidgetWeatherForecast>>(file,()=>null)??new Dictionary<string,WidgetWeatherForecast>();}
+            catch(IOException){cache=new Dictionary<string,WidgetWeatherForecast>();}
+            catch(UnauthorizedAccessException){cache=new Dictionary<string,WidgetWeatherForecast>();}
+            catch(ArgumentException){cache=new Dictionary<string,WidgetWeatherForecast>();}
+            catch(InvalidOperationException){cache=new Dictionary<string,WidgetWeatherForecast>();}
+        }
         internal object Snapshot() {
-            return new {kind="widget-state",city=City,cities=Cities.Keys.ToArray(),weather=current,days,busy,
-                status=status??(City==null?"도시를 선택하면 주간 예보를 조회합니다.":"날씨 새로고침을 눌러 예보를 확인하세요."),
-                updated=readAt.HasValue?readAt.Value.ToLocalTime().ToString("MM-dd HH:mm"):null};
+            string city=City;
+            var value=Cached(city);
+            return new {kind="widget-state",city,cityLabel=Label(city),cities=Cities.Keys.Select(key=>new {id=key,label=Label(key)}).ToArray(),
+                weather=value,days=value==null?null:value.days,busy=request!=null,failed,
+                status=status??(city==null?"지역을 선택하면 7일 예보를 조회합니다.":value==null?"예보를 불러올 준비 중입니다.":"마지막 예보"),
+                updated=value==null?null:DateTimeOffset.FromUnixTimeMilliseconds(value.updatedMs).ToOffset(TimeSpan.FromHours(9)).ToString("MM-dd HH:mm",CultureInfo.InvariantCulture)+" (한국 시간)"};
         }
         internal async Task Choose(string city) {
-            if(busy || disposed)return;
-            if(!String.IsNullOrEmpty(city) && !Cities.ContainsKey(city))return;
-            prefs.Change(v=>v.City=String.IsNullOrEmpty(city)?null:city);
-            current=null;days=null;readAt=null;status=null;nextRequest=DateTime.MinValue;changed();
-            if(City!=null)await Refresh();
+            if(disposed || (!String.IsNullOrEmpty(city) && !Cities.ContainsKey(city)))return;
+            prefs.Change(v=>v.City=city??"");
+            var previous=request;request=null;
+            if(previous!=null)previous.Cancel();
+            status=null;failed=false;changed();
+            await Refresh(false);
         }
-        internal async Task Refresh() {
+        internal async Task Refresh(bool automatic) {
             string city=City;
-            if(busy || disposed || city==null || DateTime.UtcNow<nextRequest)return;
-            busy=true;status="예보 조회 중";changed();
+            if(disposed || city==null || request!=null)return;
+            DateTimeOffset limit;
+            if(retryAfter.TryGetValue(city,out limit) && limit>DateTimeOffset.UtcNow){
+                failed=true;status="요청 제한 · "+limit.ToOffset(TimeSpan.FromHours(9)).ToString("HH:mm",CultureInfo.InvariantCulture)+" 이후 다시 시도";
+                changed();return;
+            }
+            var cached=Cached(city);
+            if(automatic && cached!=null && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()-cached.updatedMs<30*60*1000 && !failed) {
+                status="Open-Meteo 예보";changed();return;
+            }
+            var active=new CancellationTokenSource();request=active;
+            failed=false;status="예보 조회 중";changed();
             try {
-                string address=Forecast+Cities[city]+Fields;
-                using(var response=await http.GetAsync(address,stop.Token)) {
-                    response.EnsureSuccessStatusCode();
-                    var content=await response.Content.ReadAsStringAsync();
-                    var data=LocalData.Decode<Dictionary<string,object>>(content);
-                    var latest=Get(data,"current") as Dictionary<string,object>;
-                    var daily=Get(data,"daily") as Dictionary<string,object>;
-                    var dates=Get(daily,"time") as IList;
-                    var codes=Get(daily,"weather_code") as IList;
-                    var highs=Get(daily,"temperature_2m_max") as IList;
-                    var lows=Get(daily,"temperature_2m_min") as IList;
-                    if(latest==null || dates==null || codes==null || highs==null || lows==null)
-                        throw new FormatException();
-                    int count=new[]{dates.Count,codes.Count,highs.Count,lows.Count,7}.Min();
-                    var parsed=Enumerable.Range(0,count).Select(i=>new {
-                        date=FormatDate(dates[i]),description=Description(codes[i]),high=Temperature(highs[i]),low=Temperature(lows[i])
-                    }).ToArray();
-                    if(disposed)return;
-                    current=new{temperature=Temperature(Get(latest,"temperature_2m")),description=Description(Get(latest,"weather_code"))};
-                    days=parsed;readAt=DateTimeOffset.Now;nextRequest=DateTime.UtcNow.AddMinutes(5);
-                    status="Open-Meteo 예보";
+                WidgetWeatherForecast value=null;
+                try {value=await Read(city,active.Token);}
+                catch(Exception ex) {
+                    var error=ex as ForecastError;
+                    if(active.IsCancellationRequested || !(ex is HttpRequestException || ex is TaskCanceledException || (error!=null && error.Retry)))throw;
                 }
-            }catch(Exception) {
-                if(!disposed){status=readAt.HasValue?"날씨 갱신 실패 · 마지막 예보 표시":"날씨를 불러오지 못했습니다. 잠시 후 다시 시도하세요.";nextRequest=DateTime.UtcNow.AddSeconds(30);}
-            }finally{busy=false;if(!disposed)changed();}
+                if(value==null) {
+                    await Task.Delay(900,active.Token);
+                    value=await Read(city,active.Token);
+                }
+                if(disposed || request!=active)return;
+                cache[city]=value;status="Open-Meteo 예보";
+                try{LocalData.Write(file,cache);}
+                catch(IOException){status="예보 표시 중 · 로컬 저장 실패";}
+                catch(UnauthorizedAccessException){status="예보 표시 중 · 로컬 저장 실패";}
+            }catch(Exception ex) {
+                if(disposed || request!=active)return;
+                var responseError=ex as ForecastError;
+                string detail=responseError!=null?responseError.Message:ex is TaskCanceledException?"시간 초과":ex is HttpRequestException?"네트워크 연결 실패":"예보 데이터 형식 오류";
+                failed=true;
+                status=detail+(Cached(city)==null?" · 다시 시도해 주세요.":" · 마지막 예보 표시");
+                System.Diagnostics.Trace.TraceWarning("Weather ({0}): {1}",city,detail);
+            }finally {
+                if(request==active){request=null;if(!disposed)changed();}
+                active.Dispose();
+            }
+        }
+        async Task<WidgetWeatherForecast> Read(string city,CancellationToken token) {
+            using(var response=await http.GetAsync(Forecast+Cities[city]+Fields,token)) {
+                if(response.StatusCode==(HttpStatusCode)429) {
+                    var retry=response.Headers.RetryAfter;
+                    var now=DateTimeOffset.UtcNow;
+                    var limit=retry==null?now.AddMinutes(1):retry.Date??now.Add(retry.Delta??TimeSpan.FromMinutes(1));
+                    retryAfter[city]=limit>now?limit:now.AddSeconds(30);
+                    throw new ForecastError("요청 제한 (HTTP 429)");
+                }
+                if(!response.IsSuccessStatusCode)
+                    throw new ForecastError("예보 서버 응답 HTTP "+(int)response.StatusCode,(int)response.StatusCode>=500);
+                return Parse(await response.Content.ReadAsStringAsync());
+            }
+        }
+        internal static WidgetWeatherForecast Parse(string json) {
+            var data=LocalData.Decode<Dictionary<string,object>>(json);
+            var latest=Get(data,"current") as Dictionary<string,object>;
+            var daily=Get(data,"daily") as Dictionary<string,object>;
+            var dates=Get(daily,"time") as IList;
+            var codes=Get(daily,"weather_code") as IList;
+            var highs=Get(daily,"temperature_2m_max") as IList;
+            var lows=Get(daily,"temperature_2m_min") as IList;
+            if(latest==null || new[]{dates,codes,highs,lows}.Any(series=>series==null || series.Count!=7))
+                throw new ForecastError("7일 예보 데이터가 비어 있거나 형식이 다릅니다");
+            var days=Enumerable.Range(0,7).Select(i=>new WidgetWeatherDay{
+                date=FormatDate(dates[i]),description=Description(codes[i]),high=Temperature(highs[i]),low=Temperature(lows[i])
+            }).ToArray();
+            if(days.Any(day=>day.date=="—"))throw new ForecastError("예보 날짜 형식 오류");
+            return new WidgetWeatherForecast{temperature=Temperature(Get(latest,"temperature_2m")),
+                description=Description(Get(latest,"weather_code")),days=days,updatedMs=DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()};
         }
         static object Get(Dictionary<string,object> item,string key) {
             object value;return item!=null && item.TryGetValue(key,out value)?value:null;
@@ -99,6 +186,6 @@ namespace MinaDesk {
             if((code>=71 && code<=77) || code>=85)return "눈";
             return "비";
         }
-        public void Dispose(){disposed=true;stop.Cancel();http.Dispose();}
+        public void Dispose(){disposed=true;if(request!=null)request.Cancel();http.Dispose();}
     }
 }

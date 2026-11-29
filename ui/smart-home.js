@@ -107,18 +107,20 @@
       if(!item.used)row.append(button(item.dateConfirmed?'촬영 시각 수정':'촬영 시각 확인','date',true,item.id));
       archive.append(row);
     }
-    const days=[...new Set([...items.filter(item=>item.dateConfirmed).map(item=>item.day),...photos.map(item=>item.day)])].sort().reverse();
+    const tenMinuteClips=state.videoMode==='clips10';
+    const datedItems=items.filter(item=>item.dateConfirmed&&(!tenMinuteClips||!item.image));
+    const days=[...new Set([...datedItems.map(item=>item.day),...(!tenMinuteClips?photos.map(item=>item.day):[])])].sort().reverse();
     if(days.length) {
       const date=document.createElement('select');date.setAttribute('aria-label','편집할 촬영 날짜');
       for(const day of days) { const option=element('option',day);option.value=day;date.append(option); }
       if(days.includes(chosenDays[room.id]))date.value=chosenDays[room.id];
       date.onchange=()=>{chosenDays[room.id]=date.value;};
-      const prepare=element('button','선택한 날짜 편집');prepare.disabled=!!state.busy;prepare.onclick=()=>request('prepare',date.value);
+      const prepare=element('button',tenMinuteClips?'10분 타임랩스 만들기':'선택한 날짜 편집');prepare.disabled=!!state.busy;prepare.onclick=()=>request('prepare',date.value);
       const row=element('div',null,'device-controls');row.append(date,prepare);archive.append(row);
     }
     for(const job of (state.archive?.jobs||[]).filter(item=>item.roomId===room.id).slice(0,8)) {
       const row=element('div',null,'archive-row');
-      row.append(element('b',job.day+' · 원본 '+job.count+'개'),element('p',job.detail));
+      row.append(element('b',job.day+(job.mode==='clips10'?' · 타임랩스 10분':'')+' · 원본 '+job.count+'개'),element('p',job.detail));
       if(job.extra>0)row.append(element('small','늦게 도착한 원본 '+job.extra+'개 · 기존 작업에는 자동 추가되지 않습니다.'));
       const actions=[];
       if(job.extra>0)actions.push(button('늦게 온 원본만 추가 편집','prepare-extra',true,job.id));

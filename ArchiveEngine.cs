@@ -133,7 +133,10 @@ namespace MinaDesk {
                     }
                 }
                 if(config.DailyJobs && DateTime.Now.Hour>=config.RunHour) {
-                    foreach(var group in items.Values.Where(i=>i.DateConfirmed && String.CompareOrdinal(i.Day,DateTime.Now.ToString("yyyy-MM-dd"))<0).GroupBy(i=>new {i.RoomId,i.Day})) {
+                    string today=DateTime.Now.ToString("yyyy-MM-dd");
+                    var scheduled=items.Values.Where(i=>i.DateConfirmed && String.CompareOrdinal(i.Day,today)<0);
+                    if(config.VideoMode==MediaTools.TenMinuteClips)scheduled=scheduled.Where(i=>!i.Image);
+                    foreach(var group in scheduled.GroupBy(i=>new {i.RoomId,i.Day})) {
                         var previous=Jobs.Where(j=>j.RoomId==group.Key.RoomId && j.Day==group.Key.Day).ToList();
                         if(previous.Count>0 && (previous.Any(j=>j.State!="done" && j.State!="ready") || group.Max(i=>i.AddedUtc)>DateTime.UtcNow.AddMinutes(-30)))continue;
                         if(group.Any(i=>!Jobs.Any(j=>j.Inputs.Contains(i.Id))))Queue(group.Key.RoomId,group.Key.Day,config.VideoMode,previous.Count>0);
@@ -156,18 +159,22 @@ namespace MinaDesk {
             return info.LastWriteTimeUtc<DateTime.UtcNow.AddSeconds(-15) && !sources.Contains(Path.GetFullPath(file).ToUpperInvariant()+"|"+info.Length+"|"+info.LastWriteTimeUtc.Ticks);
         }
         internal ArchiveJob Queue(string room,string day,string mode,bool additional=false) {
-            var existing=Jobs.FirstOrDefault(j=>j.RoomId==room && j.Day==day);
+            var existing=Jobs.FirstOrDefault(j=>j.RoomId==room && j.Day==day && j.Mode==mode);
             if(existing!=null && !additional)return existing;
-            var selected=items.Values.Where(i=>i.RoomId==room && i.Day==day && i.DateConfirmed && (!additional || !Jobs.Any(j=>j.Inputs.Contains(i.Id)))).ToList();
-            if(selected.Count==0)throw new InvalidOperationException("촬영 날짜를 확인한 원본이 없습니다.");
             bool images=mode=="images10";
+            bool tenMinuteClips=mode==MediaTools.TenMinuteClips;
+            var selected=items.Values.Where(i=>i.RoomId==room && i.Day==day && i.DateConfirmed
+                && (!tenMinuteClips || !i.Image) && (!additional || !Jobs.Any(j=>j.Inputs.Contains(i.Id)))).ToList();
+            if(selected.Count==0)throw new InvalidOperationException(tenMinuteClips?"촬영 날짜를 확인한 영상 클립이 없습니다.":"촬영 날짜를 확인한 원본이 없습니다.");
             if(selected.Any(i=>i.Image!=images))throw new InvalidOperationException("사진과 영상 원본을 나누어 보관 모드를 선택하세요.");
-            var job=new ArchiveJob { Id=Guid.NewGuid().ToString("N"),RoomId=room,Day=day,Mode=mode,Inputs=selected.Select(i=>i.Id).ToList(),State="queued",Detail=images?"사진 "+selected.Count+"장 · 10분 편집 대기":"원래 길이의 클립 편집 대기",CreatedUtc=DateTime.UtcNow };
+            string detail=images?"사진 "+selected.Count+"장 · 10분 편집 대기"
+                :tenMinuteClips?"영상 클립 "+selected.Count+"개 · 10분 편집 대기":"원래 길이의 클립 편집 대기";
+            var job=new ArchiveJob { Id=Guid.NewGuid().ToString("N"),RoomId=room,Day=day,Mode=mode,Inputs=selected.Select(i=>i.Id).ToList(),State="queued",Detail=detail,CreatedUtc=DateTime.UtcNow };
             Jobs.Add(job);Persist();return job;
         }
-        internal async Task Prepare(string room,string day,bool additional=false) {
+        internal async Task Prepare(string room,string day,bool additional=false,string mode=null) {
             await gate.WaitAsync(stop.Token);
-            try { if(processing)throw new InvalidOperationException("영상 작업을 마친 뒤 편집을 준비하세요.");Queue(room,day,settings().VideoMode,additional); }
+            try { if(processing)throw new InvalidOperationException("영상 작업을 마친 뒤 편집을 준비하세요.");Queue(room,day,mode??settings().VideoMode,additional); }
             finally { gate.Release();changed(); }
         }
         internal async Task Retry(string id) {
@@ -211,7 +218,9 @@ namespace MinaDesk {
                 if(job.State=="queued") {
                     job.State="rendering";job.Detail="영상 편집 중";Persist();
                     await MediaTools.Render(config,job,job.Inputs.Select(id=>items[id]).ToList(),stop.Token);
-                    job.State=config.AutoUpload?"upload-retry":"ready";job.Detail="편집 완료 · "+(config.AutoUpload?"비공개 업로드 대기":"업로드 확인 대기");Persist();
+                    job.State=config.AutoUpload?"upload-retry":"ready";
+                    string result=job.Mode==MediaTools.TenMinuteClips?"10분 영상 완성":"편집 완료";
+                    job.Detail=result+" · "+(config.AutoUpload?"비공개 업로드 대기":"업로드 확인 대기");Persist();
                 }
                 if(job.State=="upload-retry" || job.State=="uploading") {
                     job.State="uploading";job.Detail="유튜브 비공개 전송 중";Persist();
@@ -229,7 +238,7 @@ namespace MinaDesk {
         }
         internal object Snapshot() {
             return new { status=Status,items=items.Values.Where(i=>i.State!="사진 수집").OrderBy(i=>i.DateConfirmed).ThenByDescending(i=>i.AddedUtc).Take(40).Select(i=>new { id=i.Id,roomId=i.RoomId,name=i.OriginalName,day=i.Day,dateConfirmed=i.DateConfirmed,used=Jobs.Any(j=>j.Inputs.Contains(i.Id)),state=i.State,bytes=i.Bytes,seconds=i.Seconds,image=i.Image }).ToArray(),
-                jobs=Jobs.OrderByDescending(j=>j.CreatedUtc).Take(30).Select(j=>new { id=j.Id,roomId=j.RoomId,day=j.Day,state=j.State,detail=j.Detail,count=j.Inputs.Count,extra=items.Values.Count(i=>i.RoomId==j.RoomId && i.Day==j.Day && i.DateConfirmed && !Jobs.Any(other=>other.Inputs.Contains(i.Id))),videoId=j.State=="done"?j.VideoId:null }).ToArray(),
+                jobs=Jobs.OrderByDescending(j=>j.CreatedUtc).Take(30).Select(j=>new { id=j.Id,roomId=j.RoomId,day=j.Day,mode=j.Mode,state=j.State,detail=j.Detail,count=j.Inputs.Count,extra=items.Values.Count(i=>i.RoomId==j.RoomId && i.Day==j.Day && i.DateConfirmed && i.Image==(j.Mode=="images10") && !Jobs.Any(other=>other.Inputs.Contains(i.Id))),videoId=j.State=="done"?j.VideoId:null }).ToArray(),
                 photoCounts=items.Values.Where(i=>i.State=="사진 수집").GroupBy(i=>new{i.RoomId,i.Day}).Select(g=>new { roomId=g.Key.RoomId,day=g.Key.Day,count=g.Count(),longestGapSeconds=g.OrderBy(i=>i.CapturedUtc).Zip(g.OrderBy(i=>i.CapturedUtc).Skip(1),(a,b)=>(b.CapturedUtc-a.CapturedUtc).TotalSeconds).DefaultIfEmpty(0).Max() }).ToArray() };
         }
         public void Dispose() { disposed=true;stop.Cancel(); }

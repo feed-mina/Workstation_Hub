@@ -68,3 +68,19 @@ assert.equal(playerMessages.at(-1).video,'ZYXwVuT9876');
 stopped=true;options.events.onStateChange();
 assert.equal(playerMessages.at(-1).state,'ended');
 console.log('PASS YouTube player: linked start item, next video identity, ended state');
+state.busy=false;
+state.videoMode='clips10';
+state.archive.items=[
+  {name:'여행.mp4',roomId:'bedroom',day:'2026-11-23',dateConfirmed:true,image:false,bytes:100},
+  {name:'사진.jpg',roomId:'bedroom',day:'2026-11-24',dateConfirmed:true,image:true,bytes:100}
+];
+state.archive.photoCounts=[{roomId:'bedroom',day:'2026-11-25',count:2,longestGapSeconds:6}];
+state.archive.jobs[0].mode='clips10';
+context.window.smartHomeView.render(state);
+const dates=all(ids['smart-details']).find(item=>item.tag==='select'&&item.attributes['aria-label']==='편집할 촬영 날짜');
+assert.deepEqual(dates.children.map(option=>option.value),['2026-11-23']);
+dates.value='2026-11-23';
+button('10분 타임랩스 만들기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'prepare',roomId:'bedroom',itemId:'2026-11-23'});
+assert(text(ids['smart-details']).includes('타임랩스 10분'));
+console.log('PASS smart-home UI: room controls, upload review, and ten-minute clip selection');
