@@ -1,6 +1,6 @@
 (() => {
   let state=null,selected='';
-  const chosenDays={};
+  const chosenDays={}, chosenSources=new Map();
   try { selected=localStorage.getItem('smart-room')||''; } catch {}
   const labels={cleaning:'청소 중',docked:'충전대',returning:'복귀 중',paused:'일시정지',idle:'대기',error:'기기 확인 필요',playing:'재생 중',recording:'녹화 중',streaming:'스트리밍 중',running:'작동 중',open:'열림',closed:'닫힘',off:'꺼짐',on:'켜짐'};
   const text=value=>labels[value]||value;
@@ -57,7 +57,41 @@
     controls(vacuum,[button('이 방 다시 청소','room-clean',room.roomClean)]);
     if(!room.roomClean)vacuum.append(element('small','방별 청소는 HA에서 검증한 스크립트를 연결하면 켜집니다.'));
     const music=card('구글 스피커 연결',status(room.speaker,'Music Assistant의 스피커를 연결하세요.'));
-    controls(music,[button('클래식 ▶','classic',room.classic),button('인기가요 ▶','pop',room.pop),button('정지','music-stop',room.stopMusic)]);
+    const sources=room.youtubeSources||[];
+    let stored=chosenSources.get(room.id);
+    if(stored===undefined)try {stored=localStorage.getItem('youtube-source-'+room.id);} catch {}
+    const source=sources.find(item=>item.id===stored)||sources[0];
+    controls(music,[button('유튜브 보관함 열기','youtube-library'),button('링크 연결','youtube-add')]);
+    if(sources.length) {
+      const select=element('select');
+      select.setAttribute('aria-label','연결한 영상·재생목록');
+      select.disabled=!!state.busy;
+      for(const item of sources) {
+        const option=element('option',item.name);
+        option.value=item.id;select.append(option);
+      }
+      select.value=source.id;
+      select.onchange=()=>{
+        chosenSources.set(room.id,select.value);
+        try {localStorage.setItem('youtube-source-'+room.id,select.value);}catch{}
+        render(state);
+        $('smart-cards').querySelector('select[aria-label="연결한 영상·재생목록"]')?.focus();
+      };
+      controls(music,[select,button('링크 제거','youtube-remove',true,source.id)]);
+    } else music.append(element('small','보관함에서 영상이나 재생목록을 연 뒤 주소를 연결하세요.'));
+    const playback=state.playback;
+    const output=playback?.mode==='video'?'미니PC 작은 창':playback?.room?'구글 스피커 · '+playback.room:'구글 스피커';
+    const now=element('div',null,'sensor-line');
+    now.setAttribute('aria-label','지금 재생');
+    now.append(element('b',playback?.title||(playback?'제목 확인 대기':'재생 중인 항목 없음'),'playback-title'));
+    if(playback)now.append(element('p',output+' · '+playback.state));
+    music.append(now);
+    controls(music,[
+      button('화면 작게 띄우기','youtube-video',source?.video===true,source?.id),
+      button('소리만 듣기','youtube-audio',room.playMusic===true&&source?.audio===true,source?.id),
+      button('정지','youtube-stop',state.stopPlayback===true)
+    ]);
+    if(source&&!source.audio)music.append(element('small','스피커에서 들으려면 YouTube Music 주소를 연결하세요.'));
     const sensors=card('집 상태','');
     sensors.append(element('div','창문 · '+windowStatus(room.window),'sensor-line'),element('div','건조기 · '+status(room.dryer,'연결 전'),'sensor-line'));
     if(room.camera||room.cameraPreview) sensors.append(element('div','CCTV · '+status(room.camera,'확인 불가'),'sensor-line'));
