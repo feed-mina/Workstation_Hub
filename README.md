@@ -25,7 +25,7 @@ node tests/claude-ui.cjs   # Playwright가 없으면 건너뜁니다
 
 ## 보조 위젯에서 AI 사용량 확인
 
-- Windows용 Hub에서 **Codex 사용량** 또는 **Claude 사용량**을 누르면 팝업이 열립니다. **개요**에는 연결한 CLI 구독 계정의 남은 한도와 다음 리셋 시각이 표시됩니다. Codex는 팝업을 열 때와 위젯이 보이는 동안 5분마다 조회하며, 공급자가 값을 반환하면 보유 리셋 횟수와 하루 한도도 표시합니다.
+- Windows용 Hub에서 **Codex 사용량** 또는 **Claude 사용량**을 누르면 팝업이 열립니다. **개요**에는 연결한 CLI 구독 계정의 남은 한도와 다음 리셋 시각이 표시됩니다. Codex는 위젯이 보이는 동안 최대 5분 간격으로 조회하고, 팝업에서 새로고침할 수 있습니다. 공급자가 값을 반환하면 보유 리셋 횟수와 하루 한도도 표시합니다.
 - **사용량 분석**에서 Codex의 최근 7일·30일 일별 토큰 기록과 Claude Code가 마지막으로 보고한 5시간·주간 사용률을 확인할 수 있습니다. [Codex 사용량 조회](https://learn.chatgpt.com/docs/app-server#7-token-usage-chatgpt)
 - Claude는 **Claude 상태 줄 설정**에서 복사한 설정을 사용자 폴더의 `.claude/settings.json`에 추가하세요. Git Bash가 설치되어 있으면 Git Bash용을 사용합니다. 이미 상태 줄을 쓰는 경우 설정을 덮어쓰지 말고, 같은 입력을 `--quiet` 수집 명령과 기존 상태 줄에 각각 전달하세요. 공식 안내는 [Claude Code 상태 줄의 Windows 설정](https://code.claude.com/docs/en/statusline#windows-configuration)에서 볼 수 있습니다.
 - Claude Code가 답변을 받은 뒤 위젯에 마지막 수신 시각과 함께 표시합니다. 웹에서만 사용하면 이 값이 갱신되지 않습니다. Claude의 보유 리셋은 **보유 리셋 기록**에 직접 입력하고 사용하거나 만료된 뒤 다시 확인합니다. 수치, 확인 시각, 계정 구분용 해시는 이 PC에 저장합니다. 계정을 바꾼 뒤에는 Claude Code 세션을 새로 시작하세요.
