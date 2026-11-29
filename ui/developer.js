@@ -273,6 +273,8 @@
  }
  function activate(item){
   if(!state||state.running)return;
+  // The host owns platform support. Route unsupported cards before desktop-only dialogs can block them.
+  if(state.supportedCards&&!state.supportedCards.includes(item.id)){run(item.id);return;}
   if(item.id==='execution'){dialogExecution(item);return;}
   if(item.id==='claude-execution'){dialogClaudeExecution(item);return;}
   if(item.id==='claude-sessions'){
@@ -900,12 +902,27 @@
    if(!input.value){input.focus();return;}
    if(input.reportValidity())widget('usage-claude-save',input.value);
   };
-  clock();clockInterval=setInterval(clock,1000);
-  const refreshInterval=setInterval(()=>{
-   if(weatherStarted)widget('weather-auto');
-   if(calendarState?.connected && !calendarState.busy)loadCalendar();
-  },5*60*1000);
-  window.addEventListener('pagehide',()=>{clearInterval(clockInterval);clearInterval(refreshInterval);},{once:true});
+  widgetActive=!window.chrome?.webview?.__androidShim;
+  nextWidgetRefresh=Date.now()+widgetRefreshMs;
+  clock();updateClock();
+  document.addEventListener('visibilitychange',updateClock);
+  window.addEventListener('pagehide',stopClock);
+  window.addEventListener('pageshow',updateClock);
+ }
+ const widgetRefreshMs=5*60*1000;
+ let widgetActive=false,widgetsReady=false,nextWidgetRefresh;
+ function stopClock(){clearInterval(clockInterval);clockInterval=null;}
+ function updateWidgets(){
+  clock();
+  const now=Date.now();
+  if(now<nextWidgetRefresh)return;
+  nextWidgetRefresh=now+widgetRefreshMs;
+  if(weatherStarted)widget('weather-auto');
+  if(calendarState?.connected && !calendarState.busy)loadCalendar();
+ }
+ function updateClock(){
+  stopClock();
+  if(widgetsReady&&widgetActive&&!document.hidden){updateWidgets();clockInterval=setInterval(updateWidgets,1000);}
  }
  function renderWidgets(data){
   options($('weather-city'),[['','지역 선택'],...data.cities.map(city=>typeof city==='string'?[city,city]:[city.id,city.label])],data.city);
@@ -922,8 +939,9 @@
   if(!weatherStarted && data.cityLabel!==undefined){weatherStarted=true;widget('weather-auto');}
  }
  window.developerView={
-  setup(panel,send){publish=send;if(panel==='dev')setupConsole();else setupWidgets();},
+  setup(panel,send){publish=send;if(panel==='dev')setupConsole();else {widgetsReady=true;setupWidgets();}},
   receive(data){
+   if(data.kind==='visibility'&&widgetsReady){widgetActive=data.visible===true;updateClock();}
    if(data.kind==='developer-state')renderState(data);
    if(data.kind==='developer-result')renderResult(data);
    if(data.kind==='developer-quick'){

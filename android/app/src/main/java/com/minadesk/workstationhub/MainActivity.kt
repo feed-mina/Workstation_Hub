@@ -4,16 +4,20 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
-import android.os.Build
 import android.os.Bundle
+import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Button
+import android.webkit.WebView
+import android.net.Uri
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 
 /**
  * 데스크톱의 여섯 창을 하단 탭 여섯 개로 보여 줍니다. 각 탭은 같은 desk.html 을 `?panel=키` 로 띄운 WebView 이며,
@@ -27,6 +31,8 @@ class MainActivity : Activity(), HubHost {
     private val panels = HashMap<String, PanelView>()
     private val tabViews = HashMap<String, TextView>()
     private var current: String? = null
+    private var backCallback: OnBackInvokedCallback? = null
+    private var webViewUnavailable = false
 
     override val activity: Activity get() = this
 
@@ -34,6 +40,13 @@ class MainActivity : Activity(), HubHost {
         super.onCreate(savedInstanceState)
         hub = (application as HubApplication).hub
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val appBar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
+        appBar.addView(TextView(this).apply { text = "Mini Workstation Hub"; setTextColor(Color.WHITE); textSize = 14f }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        appBar.addView(Button(this).apply {
+            text = "앱 정보"; contentDescription = "앱 정보 및 개인정보처리방침"
+            setOnClickListener { startActivity(Intent(this@MainActivity, AboutActivity::class.java)) }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)))
+        root.addView(appBar)
         container = FrameLayout(this)
         root.addView(container, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -51,25 +64,37 @@ class MainActivity : Activity(), HubHost {
             tabs.addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         setContentView(root)
-        applyInsets()
+        root.applyHubInsets()
         applyTheme(hub.theme)
-        showPanel(savedInstanceState?.getString("tab") ?: getPreferences(MODE_PRIVATE).getString("tab", "macro") ?: "macro")
-    }
-
-    private fun applyInsets() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            root.setOnApplyWindowInsetsListener { view, insets ->
-                val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout() or WindowInsets.Type.ime())
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-                WindowInsets.CONSUMED
+        val provider = WebView.getCurrentWebViewPackage()
+        val webMajor = provider?.versionName?.substringBefore('.')?.toIntOrNull()
+        webViewUnavailable = provider == null || (webMajor != null && webMajor < 80)
+        if (webViewUnavailable) {
+            tabs.visibility = View.GONE
+            val instructions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(20), dp(20), dp(20)) }
+            instructions.addView(TextView(this).apply { text = "화면을 표시하려면 Android System WebView 또는 Chrome을 업데이트해 주세요. 앱 정보의 개인정보 안내는 지금도 읽을 수 있습니다."; textSize = 18f; setTextColor(Color.WHITE) })
+            instructions.addView(Button(this).apply {
+                text = "WebView 업데이트 안내"
+                setOnClickListener {
+                    try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://support.google.com/googleplay/answer/113412?hl=ko"))) }
+                    catch (_: android.content.ActivityNotFoundException) { android.widget.Toast.makeText(this@MainActivity, "Google Play에서 Android System WebView 또는 Chrome을 업데이트하세요.", android.widget.Toast.LENGTH_LONG).show() }
+                }
+            })
+            instructions.addView(Button(this).apply { text = "업데이트 후 다시 확인"; setOnClickListener { recreate() } })
+            container.addView(instructions)
+        } else showPanel(savedInstanceState?.getString("tab") ?: getPreferences(MODE_PRIVATE).getString("tab", "macro") ?: "macro")
+        if (Build.VERSION.SDK_INT >= 33) {
+            backCallback = OnBackInvokedCallback { handleBack() }.also {
+                onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, it)
             }
-        } else root.fitsSystemWindows = true
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) { super.onSaveInstanceState(outState); current?.let { outState.putString("tab", it) } }
 
     override fun onResume() {
         super.onResume()
+        panels.values.firstOrNull()?.resumeTimers()
         hub.host = this
         hub.visible = current
         for (panel in panels.values) panel.onResume()
@@ -78,17 +103,21 @@ class MainActivity : Activity(), HubHost {
     override fun onPause() {
         hub.visible = null
         hub.host = null
+        panels.values.firstOrNull()?.pauseTimers()
         for (panel in panels.values) panel.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
+        if (Build.VERSION.SDK_INT >= 33) backCallback?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        backCallback = null
         for ((key, panel) in panels) { hub.detach(key); (panel.parent as? ViewGroup)?.removeView(panel); panel.destroy() }
         panels.clear()
         super.onDestroy()
     }
 
     override fun showPanel(key: String) {
+        if (webViewUnavailable) return
         if (key !in Hub.KEYS) return
         var panel = panels[key]
         if (panel == null) {
@@ -131,9 +160,13 @@ class MainActivity : Activity(), HubHost {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
+        handleBack()
+    }
+
+    private fun handleBack() {
         val panel = current?.let { panels[it] }
-        if (panel == null) { @Suppress("DEPRECATION") super.onBackPressed(); return }
-        panel.closeDialog { closed -> if (!closed) moveTaskToBack(true) }
+        if (panel == null) { moveTaskToBack(true); return }
+        panel.closeDialog { closed -> if (!closed && !isFinishing && !isDestroyed) moveTaskToBack(true) }
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()

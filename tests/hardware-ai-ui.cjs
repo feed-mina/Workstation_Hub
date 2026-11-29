@@ -99,7 +99,7 @@ const pick=id=>{if(!popupElements.has(id))popupElements.set(id,new Element());re
 const popupButtons=['codex','claude'].map(id=>Object.assign(new Element('button'),{dataset:{usagePopup:id}}));
 const popupEvents=[],popupWindow={addEventListener(){}};
 const popupEnv=vm.createContext({window:popupWindow,setInterval:()=>0,clearInterval(){},
- document:{createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:pick,
+ document:{createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:pick,addEventListener(){},
   querySelectorAll:selector=>selector==='[data-usage-popup]'?popupButtons:[]}});
 vm.runInContext(write('developer.js'),popupEnv);
 const widgets=popupWindow.developerView;

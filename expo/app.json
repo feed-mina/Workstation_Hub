@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "Workstation Hub 미리보기",
+    "slug": "workstation-hub-expo-preview",
+    "version": "0.2.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "workstation-hub-preview",
+    "platforms": [
+      "android"
+    ],
+    "android": {
+      "package": "com.minadesk.workstationhub.preview"
+    }
+  }
+}
