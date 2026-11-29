@@ -18,6 +18,7 @@ jobs:
         run: |
           node tests/mobile-bridge.cjs
           node tests/mobile-behavior.cjs
+          node tests/mobile-time-theme.cjs
           node tests/macro-ui.cjs
           node tests/hardware-ai-ui.cjs
           node tests/smart-ui.cjs

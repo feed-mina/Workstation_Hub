@@ -4,16 +4,20 @@
 // - 05·07·…·03시가 기준점이고 그 사이는 코사인 완화로 천천히 이어진다. TimeTheme.cs 와 같은 표다.
 // - 모션: 색이 숨 쉬듯 변하고, 모든 창을 가로지르는 느린 빛 한 줄기, 창 가장자리를 도는 빛, 떠오르는 작은 입자, 밤 별빛.
 //   모든 창이 같은 시계(Date.now)와 화면 좌표를 써서 여섯 창이 하나의 장면처럼 이어진다.
+// - 정지 모드: 동작 줄이기 설정이거나 Android 앱(hub-bridge.js 가 html.android 를 붙임)이면 색만 30초마다 맞추고
+//   빛 줄기·테두리·입자·숨쉬기·별 깜빡임은 만들지 않는다. 휴대폰 배터리와 소프트웨어 렌더링 에뮬레이터 부하 때문이다.
 (function () {
   const ANCHORS = [
     [5, '#c98aa0', 18], [7, '#ffcf7a', 24], [9, '#ffe9b0', 21], [11, '#dff5c8', 18], [13, '#fff1b0', 20], [15, '#ffd3a0', 21],
     [17, '#ff9f6a', 26], [19, '#d07aa8', 23], [21, '#7f8cff', 21], [23, '#4fb8d8', 20], [1, '#6f6fd8', 18], [3, '#3f8f7a', 14]
   ].map(([h, hex, k]) => ({ h, k, rgb: [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)) }));
   const MIX = { wash: 0.22, head: 0.75 };            // 창 바탕 약 3~6%, 머리 줄 약 10~20%
-  const MOTION = { breath: 0.2, breathSec: 16, sweepSec: 40, edgeSec: 36, fps: 20 };
+  const MOTION = { breath: 0.2, breathSec: 16, sweepSec: 40, edgeSec: 36, fps: 20, stillMs: 30000 };
   const PANELS = ['macro', 'pc', 'home', 'log', 'dev', 'widgets'];
   const root = document.documentElement.style;
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const android = () => document.documentElement.classList.contains('android');
+  const still = () => reduced.matches || android();
   const panelIndex = Math.max(0, PANELS.indexOf(new URLSearchParams(location.search).get('panel')));
 
   function hourOf(d) { return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600; }
@@ -34,15 +38,20 @@
   let wash, sweep, edge, motes, ctx, stars;
   function build() {
     wash = layer('div', 'tt-wash');
+    const header = document.querySelector('body > header');
+    if (header) { stars = document.createElement('i'); stars.className = 'tt-stars'; stars.setAttribute('aria-hidden', 'true'); header.prepend(stars); }
+  }
+  // 움직이는 층은 처음 움직일 때만 만든다. 정지 모드에서는 캔버스 자체가 없다.
+  function buildMotion() {
+    if (motes) return;
     sweep = layer('div', 'tt-sweep');
     edge = layer('div', 'tt-edge');
     motes = layer('canvas', 'tt-motes'); ctx = motes.getContext('2d');
-    const header = document.querySelector('body > header');
-    if (header) { stars = document.createElement('i'); stars.className = 'tt-stars'; stars.setAttribute('aria-hidden', 'true'); header.prepend(stars); }
     addEventListener('resize', size); size();
   }
   let dpr = 1;
   function size() {
+    if (!motes) return;
     dpr = Math.min(devicePixelRatio || 1, 1.5);
     motes.width = Math.round(innerWidth * dpr); motes.height = Math.round(innerHeight * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -61,7 +70,7 @@
   let last = 0, lastSig = '';
   function paint(now) {
     const d = new Date(), t = hourOf(d), T = Date.now() / 1000;
-    const c = tintAt(t), night = nightness(t), moving = !reduced.matches;
+    const c = tintAt(t), night = nightness(t), moving = !still();
     const breath = moving ? 1 + MOTION.breath * Math.sin(T / MOTION.breathSec * Math.PI * 2) : 1;
     const sig = c.rgb.join() + (c.k * breath).toFixed(2) + night.toFixed(2);
     if (sig !== lastSig) {
@@ -71,7 +80,8 @@
       root.setProperty('--tt-night', night.toFixed(3));
       lastSig = sig;
     }
-    if (!moving) { ctx.clearRect(0, 0, innerWidth, innerHeight); return; }
+    if (!moving) { if (ctx) ctx.clearRect(0, 0, innerWidth, innerHeight); return; }
+    buildMotion();
     const box = screenBox();
     // 빛 한 줄기: 화면 왼쪽 밖에서 오른쪽 밖까지 sweepSec 초에 한 번
     const band = Math.round(box.sw * 0.7);
@@ -92,11 +102,22 @@
       ctx.beginPath(); ctx.arc(x, y, m.r, 0, 6.2832); ctx.fill();
     }
   }
+  // 움직일 때는 requestAnimationFrame(최대 fps), 정지 모드에서는 stillMs 간격 타이머 하나만 돈다.
+  let looping = false, timer = 0;
   function loop(now) {
-    if (now - last >= (reduced.matches ? 1000 : 1000 / MOTION.fps)) { last = now; paint(now); }
+    if (still()) { looping = false; schedule(); return; }
+    if (now - last >= 1000 / MOTION.fps) { last = now; paint(now); }
     requestAnimationFrame(loop);
   }
-  function start() { build(); paint(0); requestAnimationFrame(loop); }
+  function schedule() {
+    clearTimeout(timer); timer = 0;
+    if (still()) { paint(0); timer = setTimeout(schedule, MOTION.stillMs); return; }
+    if (!looping) { looping = true; last = 0; requestAnimationFrame(loop); }
+  }
+  function start() {
+    build(); schedule();
+    if (typeof reduced.addEventListener === 'function') reduced.addEventListener('change', schedule);
+  }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, { once: true });
-  window.timeTheme = { tintAt, nightness };
+  window.timeTheme = { tintAt, nightness, still };
 })();

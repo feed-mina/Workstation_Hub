@@ -23,3 +23,5 @@ header::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:no
 #tt-motes{position:fixed;inset:0;width:100%;height:100%;z-index:39;pointer-events:none;mix-blend-mode:screen}
 
 @media (prefers-reduced-motion:reduce){#tt-sweep,#tt-edge,#tt-motes{display:none}.tt-stars{opacity:calc(var(--tt-night) * .2)}}
+/* Android 앱은 항상 정지 모드: 색만 스며들고 움직이는 층은 없다 (time-theme.js 와 같은 규칙) */
+html.android :is(#tt-sweep,#tt-edge,#tt-motes){display:none}html.android .tt-stars{opacity:calc(var(--tt-night) * .2)}
