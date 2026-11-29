@@ -1,4 +1,4 @@
-import ICAL from 'ical.js';
+import ICAL from './ical-vendor';
 
 export const WORK_CYCLE_EXPORT = 'https://work-cycle.evolvix.workers.dev/interview-export.html';
 export const MAX_FEED_BYTES = 4 * 1024 * 1024;
