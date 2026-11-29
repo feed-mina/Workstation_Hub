@@ -71,8 +71,25 @@
  </article>
  <article class="dev-widget">
   <div class="row"><h2 id="calendar-month"></h2><div><button type="button" id="calendar-prev" aria-label="이전 달">‹</button> <button type="button" id="calendar-next" aria-label="다음 달">›</button></div></div>
-  <div class="widget-calendar"><div class="widget-calendar-week" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="calendar-days" aria-labelledby="calendar-month"></div></div>
-  <div class="row"><button type="button" id="calendar-today">오늘</button><button type="button" id="calendar-open">Google Calendar 열기</button></div>
+  <div class="widget-calendar"><div class="widget-calendar-week" aria-hidden="true"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div><div id="calendar-days" role="group" aria-labelledby="calendar-month"></div></div>
+  <div id="calendar-preview" hidden>
+   <div class="widget-buttons" role="group" aria-label="일정 출처">
+    <button type="button" id="calendar-filter-google" aria-pressed="true"><i class="calendar-dot google" aria-hidden="true"></i> Google Calendar</button>
+    <button type="button" id="calendar-filter-work" aria-pressed="true"><i class="calendar-dot work" aria-hidden="true"></i> Work-cycle</button>
+   </div>
+   <div class="calendar-preview" aria-labelledby="calendar-agenda-title">
+    <h3 id="calendar-agenda-title"></h3>
+    <small id="calendar-status" role="status"></small><ul id="calendar-agenda"></ul>
+   </div>
+   <div class="widget-buttons" id="calendar-connect-actions" hidden>
+    <button type="button" id="calendar-code-page">연결 코드 받기</button><button type="button" id="calendar-connect">코드 붙여넣기</button>
+    <button type="button" id="calendar-disconnect" hidden>이 PC 연결 해제</button>
+   </div>
+  </div>
+  <div class="widget-buttons">
+   <button type="button" id="calendar-today">오늘</button><button type="button" id="calendar-reload" hidden>일정 새로고침</button>
+   <button type="button" id="calendar-open">Google Calendar 열기</button><button type="button" id="calendar-work-site" hidden>업무 사이트 열기</button>
+  </div>
  </article>
  <article class="dev-widget">
   <h2>AI 사용량</h2><small>연결한 서비스에서 남은 한도와 사용량을 확인하세요.</small>
@@ -169,4 +186,3 @@
  <small>재실·방문 시연</small><div class="segments"><button data-home="presence"></button><button data-home="door"></button></div>
 </dialog>
 <script src="vendor/gsap.min.js"></script><script src="app.js"></script></body></html>
-

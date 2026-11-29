@@ -543,28 +543,127 @@
   })));
  }
  function widget(id,value){publish('developer-widget',{id,value});}
- function calendar(){
-  const year=monthCursor.getFullYear(),month=monthCursor.getMonth(),days=$('calendar-days'),now=new Date();
-  const offset=new Date(year,month,1).getDay(),total=new Date(year,month+1,0).getDate();
+ const calendarSources={google:'Google',work:'Work-cycle'};
+ const calendarFilters={google:true,work:true};
+ const koreanDate=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});
+ const calendarDay=(year,month,day)=>new Date(Date.UTC(year,month,day)).toISOString().slice(0,10);
+ const activeMonth=()=>monthCursor.toISOString().slice(0,7);
+ let calendarState=null,selectedDate,widgetPolling=false,weatherStarted=false;
+ function calendarRows(){
+  const byDay=new Map();
+  for(const row of calendarState?.payload?.events??[]){
+   const sources=row.sources.filter(source=>calendarFilters[source]);
+   if(!sources.length)continue;
+   if(!byDay.has(row.date))byDay.set(row.date,[]);
+   byDay.get(row.date).push({...row,sources});
+  }
+  return byDay;
+ }
+ function agenda(rows){
+  const [,month,day]=selectedDate.split('-').map(Number);
+  $('calendar-agenda-title').textContent=month+'월 '+day+'일 일정';
+  const notices=[];
+  if(calendarState?.status)notices.push(calendarState.status);
+  const data=calendarState?.payload;
+  if(data){
+   if(calendarFilters.work && data.workStatus!=='ok')notices.push('Work-cycle 일정을 불러오지 못했습니다.');
+   if(calendarFilters.google && data.googleStatus==='not_connected')notices.push('Work-cycle 개인 스케줄에서 Google Calendar를 연결하세요.');
+   if(calendarFilters.google && data.googleStatus==='reconnect_required')notices.push('Work-cycle에서 Google Calendar를 다시 연결하세요.');
+   if(calendarFilters.google && !['ok','not_connected','reconnect_required'].includes(data.googleStatus))notices.push('Google Calendar 일정을 불러오지 못했습니다.');
+   if(!calendarFilters.google && !calendarFilters.work)notices.push('표시할 출처를 선택하세요.');
+   else if(!rows.length && !notices.length)notices.push('예정된 일정 없음');
+  }else if(calendarState?.supported && !calendarState.connected && !calendarState.status)notices.push('Work-cycle과 Google Calendar 일정을 연결할 수 있습니다.');
+  $('calendar-status').textContent=notices.join(' · ');
+  $('calendar-status').hidden=!notices.length;
+  const list=$('calendar-agenda');
+  list.replaceChildren(...rows.map(row=>{
+   const item=node('li');
+   item.append(node('time',row.time),node('span',row.title),node('small',row.sources.map(source=>calendarSources[source]).join(' · ')));
+   return item;
+  }));
+  if(rows.length>3)list.tabIndex=0;else list.removeAttribute('tabindex');
+ }
+ function calendar(focusDate){
+  const year=monthCursor.getUTCFullYear(),month=monthCursor.getUTCMonth(),days=$('calendar-days'),today=koreanDate.format(new Date());
+  const offset=monthCursor.getUTCDay(),total=new Date(Date.UTC(year,month+1,0)).getUTCDate(),rows=calendarRows();
   $('calendar-month').textContent=year+'년 '+(month+1)+'월';days.replaceChildren();
-  for(let i=0;i<offset;i++)days.append(node('span','','calendar-empty'));
+  $('calendar-prev').disabled=year<=1900 && month===0;
+  $('calendar-next').disabled=year>=9998 && month===11;
+  for(let i=0;i<offset;i++){const blank=node('span','','calendar-empty');blank.setAttribute('aria-hidden','true');days.append(blank);}
   for(let i=1;i<=total;i++){
-   const el=node('span',String(i));
-   if(year===now.getFullYear()&&month===now.getMonth()&&i===now.getDate())el.setAttribute('aria-current','date');
+   const date=calendarDay(year,month,i),events=rows.get(date)??[];
+   const el=button(String(i),()=>{
+    selectedDate=date;
+    calendar(date);
+   });
+   el.dataset.date=date;
+   el.setAttribute('aria-label',(month+1)+'월 '+i+'일'+(events.length?', 일정 '+events.length+'개':''));
+   el.setAttribute('aria-pressed',String(date===selectedDate));
+   if(date===today)el.setAttribute('aria-current','date');
+   const dots=node('span','','calendar-dots');
+   dots.setAttribute('aria-hidden','true');
+   for(const source of new Set(events.flatMap(row=>row.sources)))dots.append(node('i','','calendar-dot '+source));
+   el.append(dots);
    days.append(el);
   }
+  const focus=focusDate && days.querySelector('[data-date="'+focusDate+'"]');
+  if(focus)focus.focus();
+  agenda(rows.get(selectedDate)??[]);
+ }
+ function loadCalendar(){
+  if(!widgetPolling)return;
+  calendarState={...calendarState,payload:null,status:calendarState.supported && calendarState.connected?'일정을 불러오는 중입니다.':calendarState.status};
+  calendar(document.activeElement?.dataset.date);
+  widget('calendar-month',activeMonth());
+ }
+ function openMonth(date){
+  selectedDate=date;
+  monthCursor=new Date(date.slice(0,7)+'-01T00:00:00Z');
+  calendar();
+  loadCalendar();
+ }
+ function renderCalendarState(data){
+  if(data.month && data.month!==activeMonth()){
+   if(widgetPolling)return;
+   data={...data,payload:null,busy:false,status:null};
+  }
+  calendarState=data;
+  $('calendar-preview').hidden=false;
+  $('calendar-work-site').hidden=false;
+  $('calendar-work-site').textContent=data.supported?'Work-cycle 열기':'업무 사이트 열기';
+  $('calendar-connect-actions').hidden=!data.supported;
+  $('calendar-connect').disabled=data.busy;
+  $('calendar-disconnect').hidden=!data.connected;
+  $('calendar-reload').hidden=!data.connected;
+  $('calendar-reload').disabled=data.busy;
+  $('calendar-filter-google').hidden=!data.connected;
+  $('calendar-filter-work').hidden=!data.connected;
+  calendar(document.activeElement?.dataset.date);
+  if(!widgetPolling){widgetPolling=true;loadCalendar();}
  }
  function clock(){
-  const now=new Date(),key=now.toDateString();
+  const now=new Date(),key=koreanDate.format(now);
   $('widget-clock').textContent=now.toLocaleTimeString('ko-KR',{hour12:false});
   if(todayKey!==key){todayKey=key;$('widget-date').textContent=now.toLocaleDateString('ko-KR',{weekday:'long',month:'long',day:'numeric'});calendar();}
  }
  function setupWidgets(){
-  const now=new Date();monthCursor=new Date(now.getFullYear(),now.getMonth(),1);
-  $('calendar-prev').onclick=()=>{monthCursor.setMonth(monthCursor.getMonth()-1);calendar();};
-  $('calendar-next').onclick=()=>{monthCursor.setMonth(monthCursor.getMonth()+1);calendar();};
-  $('calendar-today').onclick=()=>{const date=new Date();monthCursor=new Date(date.getFullYear(),date.getMonth(),1);calendar();};
-  $('calendar-open').onclick=()=>widget('web-calendar');
+  selectedDate=koreanDate.format(new Date());monthCursor=new Date(selectedDate.slice(0,7)+'-01T00:00:00Z');
+  $('calendar-prev').onclick=()=>openMonth(calendarDay(monthCursor.getUTCFullYear(),monthCursor.getUTCMonth()-1,1));
+  $('calendar-next').onclick=()=>openMonth(calendarDay(monthCursor.getUTCFullYear(),monthCursor.getUTCMonth()+1,1));
+  $('calendar-today').onclick=()=>openMonth(koreanDate.format(new Date()));
+  $('calendar-reload').onclick=loadCalendar;
+  for(const [control,action] of [
+   ['calendar-open','web-calendar'],['calendar-work-site','calendar-work-site'],['calendar-code-page','calendar-code-page'],
+   ['calendar-connect','calendar-connect'],['calendar-disconnect','calendar-disconnect']
+  ])$(control).onclick=()=>widget(action);
+  for(const source of Object.keys(calendarSources)){
+   const filter=$('calendar-filter-'+source);
+   filter.onclick=()=>{
+    calendarFilters[source]=!calendarFilters[source];
+    filter.setAttribute('aria-pressed',String(calendarFilters[source]));
+    calendar();
+   };
+  }
   $('weather-city').onchange=e=>widget('city',e.target.value);
   $('weather-refresh').onclick=()=>widget('weather');$('weather-source').onclick=()=>widget('weather-source');
   for(const [id,label] of [
@@ -573,18 +672,25 @@
   ])$('widget-dock').append(button(label,()=>widget(id)));
   for(const b of document.querySelectorAll('[data-widget]'))b.onclick=()=>widget(b.dataset.widget);
   clock();clockInterval=setInterval(clock,1000);
-  window.addEventListener('pagehide',()=>clearInterval(clockInterval),{once:true});
+  const refreshInterval=setInterval(()=>{
+   if(weatherStarted)widget('weather-auto');
+   if(calendarState?.connected && !calendarState.busy)loadCalendar();
+  },5*60*1000);
+  window.addEventListener('pagehide',()=>{clearInterval(clockInterval);clearInterval(refreshInterval);},{once:true});
  }
  function renderWidgets(data){
-  options($('weather-city'),[['','도시 선택'],...data.cities.map(name=>[name,name])],data.city);
-  $('weather-city').disabled=data.busy;$('weather-refresh').disabled=data.busy||!data.city;
+  options($('weather-city'),[['','지역 선택'],...data.cities.map(city=>typeof city==='string'?[city,city]:[city.id,city.label])],data.city);
+  $('weather-city').disabled=data.cityLabel===undefined && data.busy;
+  $('weather-refresh').disabled=data.busy||!data.city;
+  $('weather-refresh').textContent=data.busy?'조회 중':data.failed?'다시 시도':'새로고침';
   $('weather-status').textContent=[data.status,data.updated].filter(Boolean).join(' · ');
   $('weather-current').hidden=!data.weather;
-  if(data.weather)$('weather-current').textContent=data.city+' '+data.weather.temperature+' · '+data.weather.description;
+  if(data.weather)$('weather-current').textContent=(data.cityLabel??data.city)+' '+data.weather.temperature+' · '+data.weather.description;
   const days=$('weather-days');days.replaceChildren();
   for(const day of data.days??[]){
    const el=node('div','','weather-day');el.append(node('small',day.date),node('b',day.description),node('span',day.high+' / '+day.low));days.append(el);
   }
+  if(!weatherStarted && data.cityLabel!==undefined){weatherStarted=true;widget('weather-auto');}
  }
  window.developerView={
   setup(panel,send){publish=send;if(panel==='dev')setupConsole();else setupWidgets();},
@@ -593,6 +699,7 @@
    if(data.kind==='developer-result')renderResult(data);
    if(data.kind==='developer-quick')quick(data.id);
    if(data.kind==='widget-state')renderWidgets(data);
+   if(data.kind==='calendar-state')renderCalendarState(data);
    if(data.kind==='ai-account-state')renderAccounts(data);
    if(data.kind==='model-comparison')renderModels(data);
   }
