@@ -65,6 +65,21 @@ async function requestJson(url, { token, method = 'GET', body } = {}) {
   }
 }
 
+export async function discoverHomeDevices(connection) {
+  const states = await requestJson(connection.origin + '/api/states', { token: connection.token });
+  if (!Array.isArray(states)) throw new Error('Home Assistant 기기 목록을 읽지 못했어요.');
+  const choices = { camera: [], vacuum: [] };
+  for (const state of states) {
+    const id = state?.entity_id;
+    if (typeof id !== 'string' || !/^(camera|vacuum)\.[a-z0-9_]+$/.test(id)) continue;
+    const domain = id.split('.')[0];
+    const name = state.attributes?.friendly_name;
+    choices[domain].push({ id, label: typeof name === 'string' && name.trim() ? name.trim().slice(0, 160) : id });
+  }
+  for (const list of Object.values(choices)) list.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+  return choices;
+}
+
 export async function checkHome(connection) {
   await requestJson(connection.origin + '/api/', { token: connection.token });
   if (connection.camera) await requestJson(connection.origin + '/api/states/' + connection.camera, { token: connection.token });
