@@ -4,13 +4,14 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 class Element {
- constructor(tag='div'){this.tag=tag;this.children=[];this.dataset={};this.attributes={};}
+ constructor(tag='div'){this.tag=tag;this.children=[];this.dataset={};this.attributes={};this.style={};this.classList=new Set();}
  setAttribute(name,value){this.attributes[name]=value;}
  removeAttribute(name){delete this.attributes[name];}
  toggleAttribute(name,enabled){if(enabled)this.setAttribute(name,'');else this.removeAttribute(name);}
  append(...children){this.children.push(...children);}
  replaceChildren(...children){this.children=children;}
  querySelectorAll(tag){return this.children.flatMap(child=>[...(child.tag===tag?[child]:[]),...child.querySelectorAll(tag)]);}
+ querySelector(){return null;}
  get options(){return this.children;}
  get text(){return (this.textContent??'')+this.children.map(child=>child.text).join(' ');}
  focus(){}
@@ -23,10 +24,10 @@ function get(id) {
  if(!elements.has(id)) elements.set(id,new Element());
  return elements.get(id);
 }
-const document={createElement:(tag)=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:get};
+const document={createElement:(tag)=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:get,querySelectorAll:()=>[]};
 const events=[];
-const window={chrome:{webview:{}}};
-const env=vm.createContext({window,document,URLSearchParams,location:{search:'?panel=pc'},matchMedia:()=>({matches:true})});
+const window={chrome:{webview:{}},addEventListener(){}};
+const env=vm.createContext({window,document,URLSearchParams,location:{search:'?panel=pc'},matchMedia:()=>({matches:true}),setInterval(){}});
 const write=(name)=>fs.readFileSync(path.join(__dirname,'../ui',name),'utf8');
 const app=write('app.js');
 vm.runInContext(app.slice(0,app.indexOf('boot().catch')),env);
@@ -71,25 +72,46 @@ view.receive({...data,models:[{...recent,id:'later',title:'Later'},{...recent,la
 assert.deepEqual(selects().map(select=>select.value),['later','old']);
 
 const now=Math.floor(Date.now()/1000);
+const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const codex={id:'codex',linked:true,status:'자동 조회',checkedAt:now,reset:0,
- windows:[{minutes:300,remaining:68,resetsAt:now+600},{minutes:10080,remaining:0,resetsAt:now-60}]};
+ windows:[{minutes:300,remaining:68,resetsAt:now+600},{minutes:10080,remaining:0,resetsAt:now-60}],activity:[{date:today,tokens:500}]};
 const claude={id:'claude',linked:true,status:'Claude Code · 이전 수신값',manual:true,reset:1,resetAt:now,
  windows:[{minutes:10080,remaining:40,resetsAt:null}]};
+view.setup('widgets',(type,details)=>events.push({type,details}));
+get('usage-open-codex').onclick();
+assert.equal(get('usage-dialog').open,true);
+assert.equal(get('usage-title').text,'Codex 사용량');
+assert.equal(get('usage-claude-overview').hidden,true);
+assert.equal(get('usage-analysis').hidden,true);
+assert.equal(events.at(-1).type,'developer-widget');
+assert.equal(events.at(-1).details.id,'usage-refresh');
 view.receive({kind:'ai-usage-state',busy:false,providers:[codex,claude]});
 assert.equal(get('usage-native').hidden,false);
-assert.equal(get('usage-legacy').hidden,true);
 assert.match(get('usage-codex-windows').text,/68% 남음.*새 값 대기/);
 assert.match(get('usage-codex-reset').text,/^0회 · 자동 조회$/);
 assert.match(get('usage-claude-windows').text,/미제공.*40% 남음.*리셋 시각 미제공/);
 assert.equal(get('usage-claude-reset').text,'1회 · 직접 입력');
-assert.equal(get('usage-no-daily').hidden,false);
+get('usage-tab-overview').onkeydown({key:'ArrowRight',preventDefault(){}});
+assert.equal(get('usage-tab-analysis').attributes['aria-selected'],'true');
+assert.equal(get('usage-chart').children.length,7);
+assert.match(get('usage-day-values').text,/기록 없음.*500/);
+get('usage-period-30').onclick();
+assert.equal(get('usage-chart').children.length,30);
+get('usage-close').onclick();
+get('usage-open-claude').onclick();
+assert.equal(get('usage-title').text,'Claude 사용량');
+assert.equal(get('usage-codex-overview').hidden,true);
+assert.equal(get('usage-analysis').hidden,true);
+get('usage-tab-analysis').onclick();
+assert.match(get('usage-claude-analysis').text,/주간 한도.*60% 사용/);
+assert.equal(get('usage-chart').hidden,true);
 view.receive({kind:'ai-usage-state',busy:true,providers:[{...codex,reset:null,windows:[{minutes:1440,remaining:0,resetsAt:now+300}]},claude]});
 assert.match(get('usage-codex-windows').text,/하루 한도.*0% 남음/);
 assert.equal(get('usage-codex-reset').text,'확인 불가');
-assert.equal(get('usage-no-daily').hidden,true);
 assert.equal(get('usage-refresh').disabled,true);
 view.receive({kind:'ai-usage-state',busy:false,providers:[codex,{...claude,linked:false,manual:false,windows:[],reset:null,resetAt:null}]});
 assert.equal(get('usage-manual').hidden,true);
 assert.equal(get('usage-claude-reset').text,'확인 필요');
 assert.match(get('usage-claude-windows').text,/연결 필요/);
-console.log('PASS hardware and AI UI: account states, model comparisons, quota windows, expired resets and unavailable counts');
+assert.match(get('usage-analysis-state').text,/AI 계정을 연결하면/);
+console.log('PASS hardware and AI UI: account states, model comparisons, usage popup tabs, daily history and quota windows');

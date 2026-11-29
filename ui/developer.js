@@ -71,7 +71,10 @@
  const names={macro:'매크로 패드',pc:'PC 성능',home:'스마트홈',log:'작업 기록',dev:'개발자 컨트롤',widgets:'보조 위젯'};
  let publish,state,active='Codex',pendingAction=null,dialogScope=null,dialogBack=null,lastTabButton=null;
  let monthCursor,todayKey,clockInterval;
- let usageSetup,usageCountdowns=[];
+ let usageSetup,usageCountdowns=[],usageState,usageProvider,usageError,usagePeriod=7;
+ const usageProviders={codex:'Codex',claude:'Claude'};
+ const usageTabs=['overview','analysis'];
+ const usageNumber=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1});
  const usageTime=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  let modelIds=[];
 
@@ -569,16 +572,15 @@
   }
  }
  function renderUsage(data){
-  $('usage-native').hidden=false;$('usage-legacy').hidden=true;$('usage-links').hidden=false;
-  $('usage-refresh').hidden=false;$('usage-refresh').disabled=data.busy;
-  $('usage-status').textContent=data.busy?'사용량 확인 중':'';
+  usageState=data;
+  $('usage-native').hidden=false;
+  $('usage-refresh').disabled=data.busy;
+  $('usage-status').textContent=usageError||(data.busy?'사용량 확인 중':'');
   usageCountdowns=[];
-  let hasDaily=false;
   for(const provider of data.providers){
    const id=provider.id,container=$('usage-'+id+'-windows');
    const windows=new Map((provider.windows??[]).map(value=>[value.minutes,value]));
    const lengths=new Set([300,10080,...windows.keys()]);
-   hasDaily ||= windows.has(1440);
    $('usage-'+id+'-state').textContent=provider.status+(provider.checkedAt?' · '+usageTime.format(provider.checkedAt*1000)+' 확인':'');
    container.replaceChildren();
    for(const minutes of [...lengths].sort((a,b)=>a-b)){
@@ -587,7 +589,7 @@
     head.append(node('span',label),amount);row.append(head);container.append(row);
     if(!value){amount.textContent=provider.linked?'미제공':'연결 필요';continue;}
     const remaining=value.remaining;
-    amount.textContent=(remaining>0&&remaining<0.1?'<0.1':String(Math.round(remaining*10)/10))+'% 남음';
+    amount.textContent=usagePercent(remaining)+' 남음';
     amount.toggleAttribute('data-low',remaining<=10);
     const meter=node('progress'),note=node('small',value.resetsAt==null?'리셋 시각 미제공':'');
     meter.max=100;meter.value=remaining;meter.setAttribute('aria-label',(id==='codex'?'Codex ':'Claude ')+label+' 잔량');
@@ -603,8 +605,98 @@
     if(!provider.linked){usageSetup=null;$('usage-setup-details').hidden=true;}
    }
   }
-  $('usage-no-daily').hidden=hasDaily;
   updateUsageCountdowns();
+  if($('usage-dialog').open&&!$('usage-analysis').hidden)renderUsageAnalysis();
+ }
+ function usagePercent(value){return (value>0&&value<0.1?'<0.1':usageNumber.format(value))+'%';}
+ function renderUsageAnalysis(){
+  const provider=usageState?.providers.find(item=>item.id===usageProvider);
+  const codex=usageProvider==='codex',activity=provider?.activity;
+  const status=$('usage-analysis-state'),chart=$('usage-chart'),labels=$('usage-chart-range'),details=$('usage-days'),claude=$('usage-claude-analysis');
+  $('usage-periods').hidden=!codex||!activity?.length;
+  $('usage-period-7').setAttribute('aria-pressed',String(usagePeriod===7));
+  $('usage-period-30').setAttribute('aria-pressed',String(usagePeriod===30));
+  chart.hidden=labels.hidden=details.hidden=true;claude.replaceChildren();
+  if(!provider){status.textContent='';return;}
+  if(!provider.linked){status.textContent='AI 계정을 연결하면 사용량을 확인할 수 있습니다.';return;}
+  if(!codex){
+   const windows=provider.windows.filter(value=>value.resetsAt==null||value.resetsAt*1000>Date.now());
+   status.textContent=windows.length?'Claude Code에서 마지막으로 받은 기간별 사용률입니다.':provider.status;
+   for(const value of windows){
+    const label=usageWindowLabel(value.minutes),used=100-value.remaining;
+    const row=node('div','','usage-window'),head=node('div','','row'),meter=node('progress');
+    head.append(node('span',label),node('strong',usagePercent(used)+' 사용'));
+    meter.max=100;meter.value=used;meter.setAttribute('aria-label',label+' 사용률');
+    row.append(head,meter);claude.append(row);
+   }
+   return;
+  }
+  if(activity==null){status.textContent=usageState.busy?'일별 기록 조회 중':'Codex에서 일별 토큰 기록을 가져오지 못했습니다.';return;}
+  const byDay=new Map(activity.map(item=>[item.date,item.tokens]));
+  const today=new Date(koreanDate.format(new Date())+'T00:00:00Z');
+  const range=Array.from({length:usagePeriod},(_,index)=>{
+   const date=new Date(today);date.setUTCDate(date.getUTCDate()+index-usagePeriod+1);
+   const key=date.toISOString().slice(0,10);
+   return {date:key,tokens:byDay.get(key)};
+  });
+  const recorded=range.filter(item=>item.tokens!==undefined);
+  if(!recorded.length){status.textContent='최근 '+usagePeriod+'일에 제공된 토큰 기록이 없습니다.';return;}
+  const total=recorded.reduce((sum,item)=>sum+item.tokens,0);
+  const maximum=Math.max(1,...recorded.map(item=>item.tokens));
+  status.textContent='최근 '+usagePeriod+'일 · 기록된 토큰 '+usageNumber.format(total)+'개';
+  const values=range.map(({date,tokens})=>{
+   const [year,month,day]=date.split('-').map(Number);
+   const label=month+'월 '+day+'일';
+   const amount=tokens===undefined?'기록 없음':usageNumber.format(tokens);
+   const bar=node('div','','usage-chart-column'),fill=node('i');
+   bar.title=label+' · '+amount;
+   if(tokens===undefined)bar.classList.add('usage-chart-missing');
+   fill.style.height=(tokens>0?Math.max(3,tokens/maximum*100):0)+'%';bar.append(fill);
+   const row=node('tr');row.append(node('td',year+'년 '+label),node('td',amount));
+   return {bar,row,label};
+  });
+  chart.replaceChildren(...values.map(item=>item.bar));
+  labels.replaceChildren(node('span',values[0].label),node('span',values[values.length-1].label));
+  $('usage-day-values').replaceChildren(...values.map(item=>item.row));
+  chart.hidden=labels.hidden=details.hidden=false;
+ }
+ function selectUsageTab(tab){
+  for(const name of usageTabs){
+   const button=$('usage-tab-'+name),selected=tab===name;
+   button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;
+   $('usage-'+name).hidden=!selected;
+  }
+  if(tab==='analysis')renderUsageAnalysis();
+ }
+ function setupUsage(){
+  const dialog=$('usage-dialog'),mobile=Boolean(window.chrome?.webview?.__androidShim);
+  const refresh=()=>{usageError=null;$('usage-status').textContent='사용량 확인 중';widget('usage-refresh');};
+  for(const [id,title] of Object.entries(usageProviders))$('usage-open-'+id).onclick=()=>{
+   usageProvider=id;usagePeriod=7;usageError=null;
+   $('usage-title').textContent=title+' 사용량';
+   for(const provider of Object.keys(usageProviders))$('usage-'+provider+'-overview').hidden=id!==provider;
+   $('usage-days').open=false;
+   $('usage-site').hidden=!mobile;$('usage-accounts').hidden=mobile;$('usage-refresh').hidden=mobile;
+   selectUsageTab('overview');dialog.showModal();$('usage-tab-overview').focus();
+   if(mobile)$('usage-status').textContent='연결된 PC 계정의 사용량은 Windows용 Hub에서 확인할 수 있습니다.';
+   else refresh();
+  };
+  $('usage-close').onclick=()=>dialog.close();
+  $('usage-site').onclick=()=>widget('usage-'+usageProvider);
+  $('usage-refresh').onclick=refresh;
+  for(const tab of usageTabs){
+   const button=$('usage-tab-'+tab);
+   button.onclick=()=>selectUsageTab(tab);
+   button.onkeydown=event=>{
+    let next;
+    if(event.key==='Home')next='overview';
+    if(event.key==='End')next='analysis';
+    if(event.key==='ArrowLeft'||event.key==='ArrowRight')next=usageTabs.find(name=>name!==tab);
+    if(!next)return;
+    event.preventDefault();selectUsageTab(next);$('usage-tab-'+next).focus();
+   };
+  }
+  for(const period of [7,30])$('usage-period-'+period).onclick=()=>{usagePeriod=period;renderUsageAnalysis();};
  }
  function renderUsageSetup(){
   if(!usageSetup)return;
@@ -742,6 +834,7 @@
    ['web-drive','Google Drive'],['folder-work','작업 폴더'],['tool-manager','작업 관리자'],['tool-settings','Windows 설정']
   ])$('widget-dock').append(button(label,()=>widget(id)));
   for(const b of document.querySelectorAll('[data-widget]'))b.onclick=()=>widget(b.dataset.widget);
+  setupUsage();
   $('usage-shell').onchange=renderUsageSetup;
   $('usage-save').onclick=()=>{
    const input=$('usage-reset-input');
@@ -779,6 +872,7 @@
    }
    if(data.kind==='widget-state')renderWidgets(data);
    if(data.kind==='ai-usage-state')renderUsage(data);
+   if(data.kind==='ai-usage-error'){$('usage-status').textContent=usageError=data.text;}
    if(data.kind==='ai-usage-setup'){usageSetup=data;renderUsageSetup();$('usage-shell').focus();}
    if(data.kind==='calendar-state')renderCalendarState(data);
    if(data.kind==='ai-account-state')renderAccounts(data);

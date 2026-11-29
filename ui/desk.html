@@ -92,16 +92,30 @@
   </div>
  </article>
  <article class="dev-widget">
-  <div class="row"><h2>AI 사용량</h2><button type="button" id="usage-refresh" data-widget="usage-refresh" hidden>새로고침</button></div>
+  <h2>AI 사용량</h2>
+  <div class="widget-buttons"><button type="button" id="usage-open-codex" aria-haspopup="dialog">Codex 사용량</button><button type="button" id="usage-open-claude" aria-haspopup="dialog">Claude 사용량</button></div>
+ </article>
+ <article class="dev-widget">
+  <h2>빠른 실행</h2><div class="widget-buttons" id="widget-dock"></div>
+ </article>
+</section>
+</main><output id="notice" aria-live="polite"></output>
+<dialog id="usage-dialog" class="dev-dialog usage-dialog" aria-labelledby="usage-title">
+ <div class="row"><h2 id="usage-title">AI 사용량</h2><button type="button" id="usage-close">닫기</button></div>
+ <div class="usage-tabs" role="tablist" aria-label="AI 사용량 보기">
+  <button type="button" id="usage-tab-overview" role="tab" aria-selected="true" aria-controls="usage-overview">개요</button>
+  <button type="button" id="usage-tab-analysis" role="tab" aria-selected="false" aria-controls="usage-analysis" tabindex="-1">사용량 분석</button>
+ </div>
+ <p id="usage-status" class="usage-status" role="status"></p>
+ <section id="usage-overview" role="tabpanel" aria-labelledby="usage-tab-overview" tabindex="0">
   <div id="usage-native" hidden>
-   <div id="usage-status" class="usage-status" role="status"></div>
-   <section class="usage-service" aria-labelledby="usage-codex-title">
-    <div class="row"><h3 id="usage-codex-title">Codex</h3><small id="usage-codex-state"></small></div>
+   <section id="usage-codex-overview" class="usage-service" aria-labelledby="usage-codex-title">
+    <div class="row"><h3 id="usage-codex-title">플랜 사용 한도</h3><small id="usage-codex-state"></small></div>
     <div id="usage-codex-windows"></div>
     <div class="usage-reset"><span>보유 리셋</span><strong id="usage-codex-reset"></strong></div>
    </section>
-   <section class="usage-service usage-claude" aria-labelledby="usage-claude-title">
-    <div class="row"><h3 id="usage-claude-title">Claude</h3><small id="usage-claude-state"></small></div>
+   <section id="usage-claude-overview" class="usage-service usage-claude" aria-labelledby="usage-claude-title">
+    <div class="row"><h3 id="usage-claude-title">플랜 사용 한도</h3><small id="usage-claude-state"></small></div>
     <div id="usage-claude-windows"></div>
     <div class="usage-reset"><span>보유 리셋</span><strong id="usage-claude-reset"></strong></div>
     <small id="usage-claude-reset-at" hidden></small>
@@ -109,25 +123,36 @@
      <summary>보유 리셋 기록</summary>
      <div class="row usage-actions"><label>남은 횟수 <input id="usage-reset-input" type="number" inputmode="numeric" min="0" max="2147483647" step="1"></label><button type="button" id="usage-save">저장</button><button type="button" data-widget="usage-claude-clear">기록 지우기</button></div>
     </details>
+    <div class="widget-buttons"><button type="button" id="usage-setup" data-widget="usage-claude-setup" hidden>Claude 상태 줄 설정</button></div>
+    <div id="usage-setup-details" class="usage-setup-details" hidden>
+     <p>사용자 폴더의 <code>.claude/settings.json</code>에 <code>statusLine</code> 항목을 추가한 뒤 Claude Code에서 답변을 한 번 받아 보세요. Git Bash가 설치되어 있으면 Git Bash용을 사용합니다.</p>
+     <label>명령 실행 환경 <select id="usage-shell"><option value="bash">Git Bash</option><option value="power">PowerShell</option></select></label>
+     <label>새 상태 줄 설정 <textarea id="usage-setup-config" rows="4" readonly></textarea></label>
+     <p>이미 상태 줄을 쓰고 있다면 기존 설정을 보존하세요. 아래 명령을 기존 스크립트에 추가하고, 같은 입력 JSON을 양쪽 명령에 각각 전달하면 기존 표시도 유지됩니다.</p>
+     <label>기존 상태 줄에 추가할 수집 명령 <textarea id="usage-setup-command" rows="2" readonly></textarea></label>
+    </div>
    </section>
-   <small id="usage-no-daily">하루 한도 · 별도 값 미제공</small>
-   <div class="widget-buttons"><button type="button" data-widget="usage-accounts">AI 계정 연결</button><button type="button" id="usage-setup" data-widget="usage-claude-setup" hidden>Claude 상태 줄 설정</button></div>
-   <div id="usage-setup-details" class="usage-setup-details" hidden>
-    <p>사용자 폴더의 <code>.claude/settings.json</code>에 <code>statusLine</code> 항목을 추가한 뒤 Claude Code에서 답변을 한 번 받아 보세요. Git Bash가 설치되어 있으면 Git Bash용을 사용합니다.</p>
-    <label>명령 실행 환경 <select id="usage-shell"><option value="bash">Git Bash</option><option value="power">PowerShell</option></select></label>
-    <label>새 상태 줄 설정 <textarea id="usage-setup-config" rows="4" readonly></textarea></label>
-    <p>이미 상태 줄을 쓰고 있다면 기존 설정을 보존하세요. 아래 명령을 기존 스크립트에 추가하고, 같은 입력 JSON을 양쪽 명령에 각각 전달하면 기존 표시도 유지됩니다.</p>
-    <label>기존 상태 줄에 추가할 수집 명령 <textarea id="usage-setup-command" rows="2" readonly></textarea></label>
-   </div>
   </div>
-  <div class="widget-buttons" id="usage-legacy"><button type="button" data-widget="usage-codex">Codex 사용량</button><button type="button" data-widget="usage-claude">Claude 사용량</button></div>
-  <details id="usage-links" hidden><summary>서비스 상세 화면</summary><div class="widget-buttons"><button type="button" data-widget="usage-codex">Codex 사용량</button><button type="button" data-widget="usage-claude">Claude 사용량</button></div></details>
- </article>
- <article class="dev-widget">
-  <h2>빠른 실행</h2><div class="widget-buttons" id="widget-dock"></div>
- </article>
-</section>
-</main><output id="notice" aria-live="polite"></output>
+ </section>
+ <section id="usage-analysis" role="tabpanel" aria-labelledby="usage-tab-analysis" tabindex="0" hidden>
+  <div id="usage-periods" class="usage-tabs" role="group" aria-label="조회 기간" hidden>
+   <button type="button" id="usage-period-7" aria-pressed="true">7일</button>
+   <button type="button" id="usage-period-30" aria-pressed="false">30일</button>
+  </div>
+  <p id="usage-analysis-state" class="dev-muted"></p>
+  <div id="usage-chart" class="usage-chart" aria-hidden="true" hidden></div>
+  <div id="usage-chart-range" class="usage-chart-range" aria-hidden="true" hidden></div>
+  <details id="usage-days" hidden><summary>날짜별 토큰 보기</summary>
+   <table><thead><tr><th scope="col">날짜</th><th scope="col">사용 토큰</th></tr></thead><tbody id="usage-day-values"></tbody></table>
+  </details>
+  <div id="usage-claude-analysis" class="usage-claude"></div>
+ </section>
+ <div class="dev-dialog-actions">
+  <button type="button" id="usage-site" hidden>공식 사용량 페이지 열기</button>
+  <button type="button" id="usage-accounts" data-widget="usage-accounts" hidden>AI 계정 연결</button>
+  <button type="button" id="usage-refresh" hidden>새로고침</button>
+ </div>
+</dialog>
 <dialog id="dev-dialog" class="dev-dialog" aria-labelledby="dev-dialog-title">
  <div class="row"><h2 id="dev-dialog-title"></h2><button type="button" id="dev-dialog-close">닫기</button></div>
  <p id="dev-dialog-note" class="dev-muted"></p>

@@ -81,7 +81,7 @@ namespace MinaDesk {
         }
 
         internal static async Task ReadUsage(string executable,string folder,Action<Dictionary<string,object>> onAccount,
-                                             Action<Dictionary<string,object>> onUsage,CancellationToken stop) {
+                                             Action<Dictionary<string,object>> onLimits,Action<Dictionary<string,object>> onActivity,CancellationToken stop) {
             using(var process=AppServer(executable,folder))
             using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop)) {
                 timeout.CancelAfter(TimeSpan.FromSeconds(12));
@@ -92,8 +92,9 @@ namespace MinaDesk {
                     var server=await Initialize(process).ConfigureAwait(false);
                     var account=Field(await server.Request("account/read",new {refreshToken=false}).ConfigureAwait(false),"account") as Dictionary<string,object>;
                     onAccount(account);
-                    if(Text(account,"type")=="chatgpt")
-                        onUsage(await server.Request("account/rateLimits/read",null).ConfigureAwait(false));
+                    if(Text(account,"type")!="chatgpt")return;
+                    onLimits(await server.ReadUsageResult("account/rateLimits/read").ConfigureAwait(false));
+                    onActivity(await server.ReadUsageResult("account/usage/read").ConfigureAwait(false));
                 } finally {Stop(process);}
             }
         }
@@ -126,6 +127,10 @@ namespace MinaDesk {
         }
         static string Text(Dictionary<string,object> row,string key) {return Field(row,key) as string;}
 
+        sealed class RpcError : InvalidOperationException {
+            internal RpcError(string message) : base(message) {}
+        }
+
         sealed class Connection {
             readonly StreamReader reader;
             readonly StreamWriter writer;
@@ -136,6 +141,11 @@ namespace MinaDesk {
                 writer=new StreamWriter(process.StandardInput.BaseStream,new UTF8Encoding(false)){AutoFlush=true};
             }
             internal Task Send(object message) {return writer.WriteLineAsync(LocalData.Encode(message));}
+            internal async Task<Dictionary<string,object>> ReadUsageResult(string method) {
+                // An older CLI or an account can reject one of the two read-only calls.
+                try{return await Request(method,null).ConfigureAwait(false);}
+                catch(RpcError){return null;}
+            }
             async Task<Dictionary<string,object>> Read() {
                 string line=await reader.ReadLineAsync();
                 if(line==null)throw new IOException("Codex 연결이 종료되었습니다.");
@@ -162,7 +172,7 @@ namespace MinaDesk {
                     var result=Field(reply,"result") as Dictionary<string,object>;
                     if(result!=null)return result;
                     var error=Field(reply,"error") as Dictionary<string,object>;
-                    throw new InvalidOperationException(Text(error,"message")??"Codex 요청 처리에 실패했습니다.");
+                    throw new RpcError(Text(error,"message")??"Codex 요청 처리에 실패했습니다.");
                 }
             }
             internal async Task<bool> WaitForTurn(string thread,string turn) {

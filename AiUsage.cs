@@ -19,6 +19,7 @@ namespace MinaDesk {
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
         readonly string generationPath,usagePath,resetPath;
         UsageWindow[] codexWindows=Empty;
+        DailyUsage[] codexActivity;
         ClaudeUsageRecord claudeUsage;
         ClaudeResetRecord claudeReset;
         string codexAccount,claudeAccount,codexStatus,claudeStatus,claudeSignature;
@@ -41,9 +42,9 @@ namespace MinaDesk {
             bool codexLinked=accounts.Linked("gpt"),claudeLinked=accounts.Linked("claude");
             return new {kind="ai-usage-state",busy=refreshing,providers=new[]{
                 new {id="codex",status=codexLinked?codexStatus??"조회 대기":"연결 필요",checkedAt=codexLinked?codexCheckedAt:null,
-                    windows=codexLinked?codexWindows:Empty,reset=codexLinked?codexResets:null,resetAt=(long?)null,manual=false,linked=codexLinked},
+                    windows=codexLinked?codexWindows:Empty,activity=codexLinked?codexActivity:null,reset=codexLinked?codexResets:null,resetAt=(long?)null,manual=false,linked=codexLinked},
                 new {id="claude",status=claudeLinked?claudeStatus??"확인 대기":"연결 필요",checkedAt=claudeLinked && claudeUsage!=null?(long?)claudeUsage.checkedAt:null,
-                    windows=claudeLinked && claudeUsage!=null?claudeUsage.windows:Empty,reset=claudeLinked && claudeReset!=null?(int?)claudeReset.count:null,
+                    windows=claudeLinked && claudeUsage!=null?claudeUsage.windows:Empty,activity=(DailyUsage[])null,reset=claudeLinked && claudeReset!=null?(int?)claudeReset.count:null,
                     resetAt=claudeLinked && claudeReset!=null?(long?)claudeReset.checkedAt:null,manual=claudeLinked && claudeAccount!=null,linked=claudeLinked}
             }};
         }
@@ -61,13 +62,13 @@ namespace MinaDesk {
         async Task RefreshCodex() {
             if(!accounts.Linked("gpt"))return;
             int version=codexVersion;
-            Dictionary<string,object> account=null,response=null;
+            Dictionary<string,object> account=null,response=null,activity=null;
             string status=null;
             try {
                 await Task.Run(async ()=>{
                     string executable=AiCli.Find("gpt");
                     if(executable==null){status="Codex CLI 설치 필요";return;}
-                    await CodexLocal.ReadUsage(executable,workingDirectory,value=>account=value,value=>response=value,lifetime.Token);
+                    await CodexLocal.ReadUsage(executable,workingDirectory,value=>account=value,value=>response=value,value=>activity=value,lifetime.Token);
                 });
             }catch(Exception){status="조회 실패";}
             if(disposed || version!=codexVersion || !accounts.Linked("gpt"))return;
@@ -76,12 +77,13 @@ namespace MinaDesk {
             string identity=AiUsageData.AccountKey(AiUsageData.Text(account,"email"),AiUsageData.Text(account,"planType"));
             if(identity==null || identity!=codexAccount)ClearCodex();
             codexAccount=identity;
+            codexActivity=AiUsageData.CodexActivity(activity);
             if(response!=null) {
                 codexWindows=AiUsageData.CodexWindows(response);
                 codexResets=AiUsageData.CodexResets(response);
                 codexCheckedAt=AiUsageData.Now;
                 codexStatus="자동 조회";
-            }else if(status!=null)codexStatus=codexCheckedAt.HasValue?"조회 실패 · 이전 값":status;
+            }else if(status!=null || type=="chatgpt")codexStatus=codexCheckedAt.HasValue?"한도 조회 실패 · 이전 값":status??"한도 조회 실패";
             else codexStatus=type==null?"Codex 로그인 필요":"ChatGPT 구독 로그인 필요";
             changed();
         }
@@ -169,7 +171,7 @@ namespace MinaDesk {
             changed();
         }
 
-        void ClearCodex(){codexAccount=null;codexWindows=Empty;codexResets=null;codexCheckedAt=null;}
+        void ClearCodex(){codexAccount=null;codexWindows=Empty;codexActivity=null;codexResets=null;codexCheckedAt=null;}
         static void DeleteLocal(string file) {
             if(File.Exists(file))File.Delete(file);
             if(File.Exists(file+".bak"))File.Delete(file+".bak");

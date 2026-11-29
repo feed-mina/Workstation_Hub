@@ -226,7 +226,9 @@ namespace MinaDesk {
         internal async Task Handle(DeskWindow owner,string type,Dictionary<string,object> message) {
             string id=Text(message,"id"),input=Text(message,"value");
             if(type=="developer-widget") {
-                try {await HandleWidget(owner,id,input);}catch(Exception ex) {owner.Send(new {kind="notice",text=ex.Message});}
+                try {await HandleWidget(owner,id,input);}catch(Exception ex) {
+                    owner.Send(new {kind=id!=null && id.StartsWith("usage-",StringComparison.Ordinal)?"ai-usage-error":"notice",text=ex.Message});
+                }
                 return;
             }
             if(type=="developer-cancel"){if(checking!=null)checking.Cancel();return;}
@@ -667,7 +669,7 @@ namespace MinaDesk {
                     string folder=Folder(id);
                     if(!Directory.Exists(folder))throw new DirectoryNotFoundException("작업 폴더를 개발자 컨트롤에서 연결하세요.");
                     OpenFolder(folder);return;
-                case "web-github":case "web-drive":case "web-calendar":case "usage-codex":case "usage-claude":case "weather-source":
+                case "web-github":case "web-drive":case "web-calendar":case "weather-source":
                     Open(prefs.WebAddress(id));return;
             }
         }
