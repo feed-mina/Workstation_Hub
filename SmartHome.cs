@@ -112,7 +112,8 @@ namespace MinaDesk {
                 executing=true;started=true;changed();
                 using(var timeout=CancellationTokenSource.CreateLinkedTokenSource(stop.Token)) {
                     timeout.CancelAfter(TimeSpan.FromSeconds(12));
-                    byte[] photo=await ha.Camera(config,room.Camera,timeout.Token,2*1024*1024);
+                    // Keep base64 and its message envelope within the WebView serializer limit.
+                    byte[] photo=await ha.Camera(config,room.Camera,timeout.Token,1400*1024);
                     string format=photo.Length>3 && photo[0]==0xff && photo[1]==0xd8 && photo[2]==0xff?"jpeg":
                         photo.Length>8 && photo.Take(8).SequenceEqual(new byte[]{137,80,78,71,13,10,26,10})?"png":null;
                     if(format==null)throw new IOException("CCTV가 JPEG 또는 PNG 사진을 반환하지 않았습니다.");
@@ -121,12 +122,12 @@ namespace MinaDesk {
             } catch(OperationCanceledException) { failure="CCTV 응답이 늦습니다. 연결을 확인해 주세요."; }
             catch(Exception ex) { failure=ex is System.Net.Http.HttpRequestException?"CCTV에서 사진을 가져올 수 없습니다.":ex.Message; }
             finally {
-                if(!disposed && !owner.IsDisposed)owner.Send(new {kind="room-camera",roomId,requestId,image,error=failure});
                 if(started) {
                     executing=false;
                     if(!disposed) { changed();OpenPendingSettings(); }
                 }
             }
+            if(!disposed && !owner.IsDisposed)owner.Send(new {kind="room-camera",roomId,requestId,image,error=failure});
             return failure??"CCTV 현재 사진을 불러왔습니다.";
         }
         async Task<string> ExecuteOne(Form owner,string action,string roomId,string id) {
