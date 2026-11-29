@@ -14,7 +14,7 @@ static class HardwareAiTests {
         checks++;
     }
     internal static int FakeUsageServer() {
-        var expected=new Queue<string>(new[]{"initialize","initialized","account/read","account/rateLimits/read"});
+        var expected=new Queue<string>(new[]{"initialize","initialized","account/read","account/rateLimits/read","account/usage/read"});
         using(var input=new StreamReader(Console.OpenStandardInput(),new UTF8Encoding(false),true)) {
             string line;
             int receivedCalls=0;
@@ -32,6 +32,15 @@ static class HardwareAiTests {
                 if(method=="account/rateLimits/read") {
                     if(request.ContainsKey("params"))return RejectUsageRequest(receivedCalls,"Unexpected parameters in the fake Codex quota query.");
                     result=new {rateLimits=new {primary=new {usedPercent=25,windowDurationMins=1440,resetsAt=1800000000}},rateLimitResetCredits=new {availableCount=2}};
+                }
+                if(method=="account/usage/read") {
+                    if(request.ContainsKey("params"))return RejectUsageRequest(receivedCalls,"Expected an account-wide usage query.");
+                    if(Path.GetFileName(Environment.CurrentDirectory)=="older-cli") {
+                        Console.WriteLine(LocalData.Encode(new {id=request["id"],error=new {code=-32601,message="Method not found"}}));
+                        continue;
+                    }
+                    result=new {dailyUsageBuckets=new[]{new {startDate="2026-11-30",tokens=400L},new {startDate="2026-11-29",tokens=0L},
+                        new {startDate="2026-11-31",tokens=25L},new {startDate="2026-11-28",tokens=-1L}}};
                 }
                 Console.WriteLine(LocalData.Encode(new {id=request["id"],result}));
             }
@@ -85,10 +94,18 @@ static class HardwareAiTests {
             AiUsageData.ClaudeAccount(auth)!=AiUsageData.AccountKey("u@example.invalid","personal"),"Claude usage file is isolated per account and organization");
 
         Directory.CreateDirectory(root);
-        Dictionary<string,object> codexAccount=null,codexUsage=null;
-        CodexLocal.ReadUsage(Assembly.GetExecutingAssembly().Location,root,account=>codexAccount=account,usage=>codexUsage=usage,CancellationToken.None).GetAwaiter().GetResult();
+        string executable=Assembly.GetExecutingAssembly().Location;
+        Dictionary<string,object> codexAccount=null,codexUsage=null,codexActivity=null;
+        CodexLocal.ReadUsage(executable,root,account=>codexAccount=account,usage=>codexUsage=usage,activity=>codexActivity=activity,CancellationToken.None).GetAwaiter().GetResult();
         Check(AiUsageData.Text(codexAccount,"type")=="chatgpt" && AiUsageData.CodexResets(codexUsage)==2 &&
-            AiUsageData.CodexWindows(codexUsage).Single().remaining==75,"Codex protocol only initializes and reads account and quota");
+            AiUsageData.CodexWindows(codexUsage).Single().remaining==75,"Codex protocol reads the linked account and quota");
+        var days=AiUsageData.CodexActivity(codexActivity);
+        Check(days.Length==2 && days[0].date=="2026-11-29" && days[0].tokens==0 && days[1].tokens==400,
+            "Codex usage records preserve zero, skip invalid values and appear in date order");
+        var older=Directory.CreateDirectory(Path.Combine(root,"older-cli"));
+        CodexLocal.ReadUsage(executable,older.FullName,account=>codexAccount=account,usage=>codexUsage=usage,activity=>codexActivity=activity,CancellationToken.None).GetAwaiter().GetResult();
+        Check(AiUsageData.CodexResets(codexUsage)==2 && AiUsageData.CodexActivity(codexActivity)==null,
+            "an older Codex CLI still returns the quota when it cannot read token history");
         var store=new DeveloperPreferenceStore(root);
         store.Change(next=>next.AiLinks["gpt"]=true);
         Check(new DeveloperPreferenceStore(root).Value.AiLinks["gpt"],"device linkage survives restart");

@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -11,6 +12,11 @@ namespace MinaDesk {
         public int minutes {get;set;}
         public double remaining {get;set;}
         public long? resetsAt {get;set;}
+    }
+
+    internal sealed class DailyUsage {
+        public string date {get;set;}
+        public long tokens {get;set;}
     }
 
     internal sealed class ClaudeUsageRecord {
@@ -59,6 +65,19 @@ namespace MinaDesk {
         internal static int? CodexResets(Dictionary<string,object> response) {
             long? count=Whole(Field(Object(response,"rateLimitResetCredits"),"availableCount"));
             return count>=0 && count<=Int32.MaxValue?(int?)count.Value:null;
+        }
+        internal static DailyUsage[] CodexActivity(Dictionary<string,object> response) {
+            var buckets=Field(response,"dailyUsageBuckets") as IList;
+            if(buckets==null)return null;
+            var days=new SortedDictionary<string,DailyUsage>(StringComparer.Ordinal);
+            foreach(var row in buckets.OfType<Dictionary<string,object>>()) {
+                string date=Text(row,"startDate");
+                DateTime day;
+                long? tokens=Whole(Field(row,"tokens"));
+                if(tokens>=0 && DateTime.TryParseExact(date,"yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.None,out day))
+                    days[date]=new DailyUsage{date=date,tokens=tokens.Value};
+            }
+            return days.Values.ToArray();
         }
         static UsageWindow CodexWindow(Dictionary<string,object> row) {
             long? minutes=Whole(Field(row,"windowDurationMins"));

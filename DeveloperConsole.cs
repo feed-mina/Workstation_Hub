@@ -638,7 +638,10 @@ namespace MinaDesk {
         }
         async Task HandleWidget(DeskWindow owner,string id,string input) {
             switch(id) {
-                case "usage-refresh":await usage.Refresh(true);return;
+                case "usage-refresh":
+                    await usage.Refresh(true);
+                    owner.Send(usage.Snapshot());
+                    return;
                 case "usage-claude-setup":owner.Send(usage.PrepareClaude());return;
                 case "usage-claude-save":usage.SaveManual(input??"");return;
                 case "usage-claude-clear":usage.SaveManual(null);return;

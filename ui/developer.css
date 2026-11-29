@@ -177,7 +177,7 @@ button.dev-card[aria-pressed=true]{background:var(--sun);color:#153522}
 #usage-native>small{display:block;margin:5px 0}
 #usage-manual{margin-top:5px;font-size:11px}
 #usage-manual summary{width:fit-content;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-.usage-dialog{width:min(360px,94vw)}
+.usage-dialog{width:min(450px,94vw);max-height:min(92vh,670px)}
 .usage-dialog-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0 2px}
 .usage-dialog-tabs button{min-height:28px;font-size:11px;background:var(--desk-surface)}
 .usage-dialog-tabs button[aria-pressed=true]{background:var(--lime);color:#153522;border-color:var(--lime);font-weight:650}
@@ -189,6 +189,20 @@ button.dev-card[aria-pressed=true]{background:var(--sun);color:#153522}
 .usage-dialog .usage-window small,.usage-dialog-state{display:block;font-size:11px;color:var(--muted)}
 .usage-dialog[data-provider=claude] .usage-window progress{color:#aed7fc}
 .usage-dialog-state{margin-top:4px}
+.usage-tabs{display:flex;gap:6px;margin:10px 0 5px;flex-wrap:wrap}
+.usage-tabs button[aria-selected=true],.usage-tabs button[aria-pressed=true]{background:var(--lime);border-color:var(--lime);color:#153522;font-weight:650}
+.usage-dialog[data-provider=claude] .usage-tabs button[aria-selected=true]{background:#aed7fc;border-color:#aed7fc;color:#14304a}
+.usage-dialog [role=tabpanel]:focus-visible{outline:1px solid var(--lime);outline-offset:3px}
+.usage-chart{display:flex;gap:clamp(2px,1vw,5px);height:clamp(64px,24vh,120px);padding:4px 4px 0;border-bottom:1px solid var(--desk-edge)}
+.usage-chart-column{position:relative;display:flex;align-items:end;flex:1;min-width:0}
+.usage-chart-column i{width:100%;border-radius:3px 3px 0 0;background:var(--lime)}
+.usage-chart-missing::after{content:'';position:absolute;bottom:2px;left:25%;width:50%;border-top:1px dashed var(--muted)}
+.usage-chart-range{display:flex;justify-content:space-between;padding:3px 4px;color:var(--muted);font-size:11px}
+#usage-days{margin-top:5px;font-size:11px}
+#usage-days summary{width:fit-content;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#usage-days table{width:100%;margin-top:5px;border-collapse:collapse;text-align:left}
+#usage-days :is(th,td){padding:4px;border-bottom:1px solid var(--desk-edge)}
+#usage-days :is(th,td):last-child{text-align:right}
 .pc-sensors{margin:8px 0 0;padding:5px 9px;border:1px solid var(--desk-edge);border-radius:10px;background:var(--desk-surface)}
 .pc-sensors dl{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 .pc-sensors dl div{min-width:0;align-items:start}

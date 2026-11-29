@@ -71,8 +71,11 @@
  const names={macro:'매크로 패드',pc:'PC 성능',home:'스마트홈',log:'작업 기록',dev:'개발자 컨트롤',widgets:'보조 위젯'};
  let publish,state,active='Codex',pendingAction=null,dialogScope=null,dialogBack=null,lastTabButton=null;
  let monthCursor,todayKey,clockInterval;
- let usageSetup,usageData=null,usagePopup=null,usageCountdowns=[],usagePopupCountdowns=[];
+ let usageSetup,usageData=null,usagePopup=null,usageCountdowns=[],usagePopupCountdowns=[],usagePeriod=7;
  const usageNames={codex:'Codex',claude:'Claude'};
+ const usageTabs=['overview','analysis'];
+ const usageOnAndroid=Boolean(window.chrome?.webview?.__androidShim);
+ const usageNumber=new Intl.NumberFormat('ko-KR',{maximumFractionDigits:1});
  const usageTime=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
  let modelIds=[];
 
@@ -586,7 +589,8 @@
  }
  // One plain sentence for the popup: the tightest live window decides the tone.
  function usageSummary(provider){
-  if(!provider)return ['사용량 정보를 아직 받지 못했습니다. 새로고침을 누르거나 잠시 후 다시 열어 주세요.','wait'];
+  if(!provider)return [usageOnAndroid?'연결된 PC 계정의 사용량은 Windows용 Hub에서 확인할 수 있습니다.':
+   '사용량 정보를 아직 받지 못했습니다. 새로고침을 누르거나 잠시 후 다시 열어 주세요.','wait'];
   const name=usageNames[provider.id];
   if(!provider.linked)return [name+' 계정이 허브에 연결되어 있지 않습니다. AI 계정을 연결하면 남은 한도가 표시됩니다.','wait'];
   const now=Date.now()/1000,live=(provider.windows??[]).filter(value=>value.resetsAt==null||value.resetsAt>now);
@@ -620,18 +624,82 @@
   $('usage-dialog-reset').textContent=provider?usageResetText(provider):'확인 필요';
   $('usage-dialog-state').textContent=provider?usageState(provider):'';
   $('usage-dialog-accounts').hidden=provider?provider.linked:true;
+  $('usage-dialog-refresh').hidden=usageOnAndroid;
   $('usage-dialog-refresh').disabled=!!usageData?.busy;
   $('usage-dialog-refresh').textContent=usageData?.busy?'확인 중':'새로고침';
   updateUsageCountdowns();
+  if(!$('usage-analysis').hidden)renderUsageAnalysis();
  }
  function openUsagePopup(id){
   usagePopup=id;
   const modal=$('usage-dialog');
-  if(!modal.open)modal.showModal();
+  if(!modal.open){
+   usagePeriod=7;$('usage-days').open=false;selectUsageTab('overview');
+   modal.showModal();$('usage-tab-overview').focus();
+  }
   renderUsagePopup();
   // Ask the hub for fresh values when nothing is cached or the last check is over five minutes old.
   const provider=usageProvider(id);
-  if(!usageData?.busy && (!provider || (provider.linked && (!provider.checkedAt || Date.now()/1000-provider.checkedAt>300))))widget('usage-refresh');
+  if(!usageOnAndroid && !usageData?.busy && (!provider || (provider.linked && (!provider.checkedAt || Date.now()/1000-provider.checkedAt>300))))widget('usage-refresh');
+ }
+ function renderUsageAnalysis(){
+  const provider=usageProvider(usagePopup);
+  const codex=usagePopup==='codex',activity=provider?.activity;
+  const status=$('usage-analysis-state'),chart=$('usage-chart'),labels=$('usage-chart-range'),details=$('usage-days'),claude=$('usage-claude-analysis');
+  $('usage-periods').hidden=!codex||!activity?.length;
+  $('usage-period-7').setAttribute('aria-pressed',String(usagePeriod===7));
+  $('usage-period-30').setAttribute('aria-pressed',String(usagePeriod===30));
+  chart.hidden=labels.hidden=details.hidden=true;claude.replaceChildren();
+  if(!provider){status.textContent=usageOnAndroid?'연결된 PC 계정의 분석은 Windows용 Hub에서 확인할 수 있습니다.':'사용량 정보를 기다리는 중입니다.';return;}
+  if(!provider.linked){status.textContent='AI 계정을 연결하면 사용량을 확인할 수 있습니다.';return;}
+  if(!codex){
+   const windows=provider.windows.filter(value=>value.resetsAt==null||value.resetsAt*1000>Date.now());
+   status.textContent=windows.length?'Claude Code에서 마지막으로 받은 기간별 사용률입니다.':provider.status;
+   for(const value of windows){
+    const label=usageWindowLabel(value.minutes),used=100-value.remaining;
+    const row=node('div','','usage-window'),head=node('div','','row'),meter=node('progress');
+    head.append(node('span',label),node('strong',usagePercent(used)+' 사용'));
+    meter.max=100;meter.value=used;meter.setAttribute('aria-label',label+' 사용률');
+    row.append(head,meter);claude.append(row);
+   }
+   return;
+  }
+  if(activity==null){status.textContent=usageData.busy?'일별 기록 조회 중':'Codex에서 일별 토큰 기록을 가져오지 못했습니다.';return;}
+  const byDay=new Map(activity.map(item=>[item.date,item.tokens]));
+  const today=new Date(koreanDate.format(new Date())+'T00:00:00Z');
+  const range=Array.from({length:usagePeriod},(_,index)=>{
+   const date=new Date(today);date.setUTCDate(date.getUTCDate()+index-usagePeriod+1);
+   const key=date.toISOString().slice(0,10);
+   return {date:key,tokens:byDay.get(key)};
+  });
+  const recorded=range.filter(item=>item.tokens!==undefined);
+  if(!recorded.length){status.textContent='최근 '+usagePeriod+'일에 제공된 토큰 기록이 없습니다.';return;}
+  const total=recorded.reduce((sum,item)=>sum+item.tokens,0);
+  const maximum=Math.max(1,...recorded.map(item=>item.tokens));
+  status.textContent='최근 '+usagePeriod+'일 · 기록된 토큰 '+usageNumber.format(total)+'개';
+  const values=range.map(({date,tokens})=>{
+   const [year,month,day]=date.split('-').map(Number);
+   const label=month+'월 '+day+'일';
+   const amount=tokens===undefined?'기록 없음':usageNumber.format(tokens);
+   const bar=node('div','','usage-chart-column'),fill=node('i');
+   bar.title=label+' · '+amount;
+   if(tokens===undefined)bar.classList.add('usage-chart-missing');
+   fill.style.height=(tokens>0?Math.max(3,tokens/maximum*100):0)+'%';bar.append(fill);
+   const row=node('tr');row.append(node('td',year+'년 '+label),node('td',amount));
+   return {bar,row,label};
+  });
+  chart.replaceChildren(...values.map(item=>item.bar));
+  labels.replaceChildren(node('span',values[0].label),node('span',values[values.length-1].label));
+  $('usage-day-values').replaceChildren(...values.map(item=>item.row));
+  chart.hidden=labels.hidden=details.hidden=false;
+ }
+ function selectUsageTab(tab){
+  for(const name of usageTabs){
+   const button=$('usage-tab-'+name),selected=tab===name;
+   button.setAttribute('aria-selected',String(selected));button.tabIndex=selected?0:-1;
+   $('usage-'+name).hidden=!selected;
+  }
+  if(tab==='analysis')renderUsageAnalysis();
  }
  function updateUsageCountdowns(){
   const now=Date.now();
@@ -808,6 +876,19 @@
   for(const b of document.querySelectorAll('[data-widget]'))b.onclick=()=>widget(b.dataset.widget);
   for(const b of document.querySelectorAll('[data-usage-popup]'))b.onclick=()=>openUsagePopup(b.dataset.usagePopup);
   for(const id of Object.keys(usageNames))$('usage-tab-'+id).onclick=()=>openUsagePopup(id);
+  for(const tab of usageTabs){
+   const button=$('usage-tab-'+tab);
+   button.onclick=()=>selectUsageTab(tab);
+   button.onkeydown=event=>{
+    let next;
+    if(event.key==='Home')next='overview';
+    if(event.key==='End')next='analysis';
+    if(event.key==='ArrowLeft'||event.key==='ArrowRight')next=usageTabs.find(name=>name!==tab);
+    if(!next)return;
+    event.preventDefault();selectUsageTab(next);$('usage-tab-'+next).focus();
+   };
+  }
+  for(const period of [7,30])$('usage-period-'+period).onclick=()=>{usagePeriod=period;renderUsageAnalysis();};
   $('usage-dialog-close').onclick=()=>$('usage-dialog').close();
   $('usage-dialog').addEventListener('close',()=>{usagePopup=null;usagePopupCountdowns=[];});
   $('usage-dialog-refresh').onclick=()=>widget('usage-refresh');

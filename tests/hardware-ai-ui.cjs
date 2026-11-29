@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 
 class Element {
- constructor(tag='div'){this.tag=tag;this.children=[];this.dataset={};this.attributes={};}
+ constructor(tag='div'){this.tag=tag;this.children=[];this.dataset={};this.attributes={};this.style={};this.classList=new Set();}
  setAttribute(name,value){this.attributes[name]=value;}
  removeAttribute(name){delete this.attributes[name];}
  toggleAttribute(name,enabled){if(enabled)this.setAttribute(name,'');else this.removeAttribute(name);}
@@ -71,8 +71,9 @@ view.receive({...data,models:[{...recent,id:'later',title:'Later'},{...recent,la
 assert.deepEqual(selects().map(select=>select.value),['later','old']);
 
 const now=Math.floor(Date.now()/1000);
+const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const codex={id:'codex',linked:true,status:'자동 조회',checkedAt:now,reset:0,
- windows:[{minutes:300,remaining:68,resetsAt:now+600},{minutes:10080,remaining:0,resetsAt:now-60}]};
+ windows:[{minutes:300,remaining:68,resetsAt:now+600},{minutes:10080,remaining:0,resetsAt:now-60}],activity:[{date:today,tokens:500}]};
 const claude={id:'claude',linked:true,status:'Claude Code · 이전 수신값',manual:true,reset:1,resetAt:now,
  windows:[{minutes:10080,remaining:40,resetsAt:null}]};
 view.receive({kind:'ai-usage-state',busy:false,providers:[codex,claude]});
@@ -107,6 +108,7 @@ const summary=()=>pick('usage-dialog-summary');
 popupButtons[0].onclick();
 assert.equal(pick('usage-dialog').open,true);
 assert.equal(pick('usage-dialog-title').text,'Codex 사용량');
+assert.equal(pick('usage-analysis').hidden,true,'each fresh popup starts at the overview');
 assert.match(summary().text,/아직 받지 못했습니다/);
 assert.equal(popupEvents.at(-1).details.id,'usage-refresh','opening without data asks the hub for values');
 popupEvents.length=0;
@@ -118,6 +120,12 @@ assert.equal(pick('usage-dialog-reset').text,'0회 · 자동 조회');
 assert.equal(pick('usage-tab-codex').attributes['aria-pressed'],'true');
 assert.equal(pick('usage-dialog-accounts').hidden,true);
 assert.equal(popupEvents.length,0,'fresh values are not re-requested');
+pick('usage-tab-overview').onkeydown({key:'ArrowRight',preventDefault(){}});
+assert.equal(pick('usage-tab-analysis').attributes['aria-selected'],'true');
+assert.equal(pick('usage-chart').children.length,7);
+assert.match(pick('usage-day-values').text,/기록 없음.*500/);
+pick('usage-period-30').onclick();
+assert.equal(pick('usage-chart').children.length,30);
 pick('usage-dialog-web').onclick();
 assert.equal(popupEvents.at(-1).details.id,'usage-codex','the web page stays one click away');
 pick('usage-tab-claude').onclick();
@@ -125,6 +133,8 @@ assert.equal(pick('usage-dialog-title').text,'Claude 사용량');
 assert.equal(pick('usage-dialog').dataset.provider,'claude');
 assert.match(pick('usage-dialog-windows').text,/주간 한도.*40% 남음/);
 assert.equal(pick('usage-dialog-reset').text,'1회 · 직접 입력');
+assert.equal(pick('usage-chart').hidden,true);
+assert.match(pick('usage-claude-analysis').text,/주간 한도.*60% 사용/);
 const paced=windows=>widgets.receive({kind:'ai-usage-state',busy:false,providers:[codex,{...claude,checkedAt:now,windows}]});
 paced([{minutes:300,remaining:30,resetsAt:now+4*3600}]);
 assert.match(summary().text,/^평소보다 빠르게.*5시간 한도 30% 남음 · 리셋까지 4시간/);
@@ -138,8 +148,11 @@ assert.match(summary().text,/^5시간 한도를 모두 사용했습니다 · 리
 assert.equal(summary().dataset.tone,'low');
 widgets.receive({kind:'ai-usage-state',busy:true,providers:[codex,{...claude,linked:false,windows:[],reset:null}]});
 assert.match(summary().text,/연결되어 있지 않습니다/);
+assert.match(pick('usage-analysis-state').text,/AI 계정을 연결하면/);
 assert.equal(pick('usage-dialog-accounts').hidden,false);
 assert.equal(pick('usage-dialog-refresh').disabled,true);
 pick('usage-dialog-close').onclick();
 assert.equal(pick('usage-dialog').open,false);
-console.log('PASS hardware and AI UI: account states, model comparisons, quota windows, expired resets and unavailable counts');
+popupButtons[0].onclick();
+assert.equal(pick('usage-analysis').hidden,true,'reopening resets the selected tab');
+console.log('PASS hardware and AI UI: accounts, model comparisons, quota windows, popup tabs and usage history');
