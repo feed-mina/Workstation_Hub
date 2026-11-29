@@ -47,6 +47,7 @@ namespace MinaDesk {
         readonly DeveloperPreferenceStore prefs;
         readonly DeveloperGitHub github;
         readonly DeveloperWeather weather;
+        readonly DeveloperCalendar calendar;
         readonly CodexModelComparison models=new CodexModelComparison();
         readonly AiAccounts accounts;
         readonly AiUsage usage;
@@ -62,7 +63,8 @@ namespace MinaDesk {
             this.hub=hub;this.skills=skills;this.commands=commands;
             prefs=new DeveloperPreferenceStore(hub.DataDir);
             github=new DeveloperGitHub(skills.GitHub);
-            weather=new DeveloperWeather(prefs,()=>hub.BroadcastDeveloper());
+            weather=new DeveloperWeather(prefs,hub.DataDir,()=>hub.BroadcastDeveloper());
+            calendar=new DeveloperCalendar(prefs,hub.DataDir,SendCalendar);
             accounts=new AiAccounts(prefs,hub.DataDir);
             usage=new AiUsage(accounts,hub.DataDir,hub.BroadcastUsage);
         }
@@ -129,6 +131,12 @@ namespace MinaDesk {
         internal object WidgetSnapshot() {return weather.Snapshot();}
         internal object UsageSnapshot() {return usage.Snapshot();}
         internal Task RefreshUsage() {return usage.Refresh(false);}
+        internal object CalendarSnapshot() {return calendar.Snapshot();}
+        internal string WorkSite {get{return prefs.WebAddress("web-work-cycle");}}
+        void SendCalendar() {
+            DeskWindow window;
+            if(hub.Windows.TryGetValue("widgets",out window) && window.Ready)window.Send(CalendarSnapshot());
+        }
         internal async Task HandleUtility(DeskWindow owner,string type,Dictionary<string,object> message) {
             string action=Text(message,"id");
             try {
@@ -300,7 +308,10 @@ namespace MinaDesk {
             }
             if(DeveloperPreferenceStore.LinkNames.ContainsKey(id)) {
                 string address=DeveloperPreferenceStore.CheckWeb(id,input);
-                prefs.Change(v=>v.Links[id]=address);return;
+                string oldWorkSite=WorkSite;
+                prefs.Change(v=>v.Links[id]=address);
+                if(id=="web-work-cycle" && oldWorkSite!=WorkSite)await calendar.SiteChanged();
+                return;
             }
             if(DeveloperPreferenceStore.FolderNames.ContainsKey(id))ConfigureFolder(owner,id);
         }
@@ -632,8 +643,20 @@ namespace MinaDesk {
                 case "usage-claude-save":usage.SaveManual(input??"");return;
                 case "usage-claude-clear":usage.SaveManual(null);return;
                 case "usage-accounts":hub.ShowDeveloper("ai-accounts");return;
-                case "weather":await weather.Refresh();return;
+                case "weather":await weather.Refresh(false);return;
+                case "weather-auto":await weather.Refresh(true);return;
                 case "city":await weather.Choose(input);return;
+                case "calendar-month":await calendar.Load(input);return;
+                case "calendar-work-site":Open(calendar.HasProvider?DeveloperCalendar.WorkCycleOrigin+"/schedule":WorkSite);return;
+                case "calendar-code-page":
+                    if(calendar.HasProvider)Open(DeveloperCalendar.ConnectPage);
+                    return;
+                case "calendar-connect":
+                    if(!calendar.HasProvider)return;
+                    string code=DeveloperCalendar.AskCode(owner);
+                    if(code!=null)await calendar.Connect(code);
+                    return;
+                case "calendar-disconnect":calendar.Disconnect();return;
                 case "dock-gpt":ProjectExecution.OpenRoot("gpt","conversation");return;
                 case "dock-claude":ProjectExecution.OpenRoot("claude","code");return;
                 case "codex-root":Codex("");return;
@@ -648,7 +671,7 @@ namespace MinaDesk {
                     Open(prefs.WebAddress(id));return;
             }
         }
-        public void Dispose(){disposed=true;lifetime.Cancel();weather.Dispose();models.Dispose();usage.Dispose();accounts.Dispose();}
+        public void Dispose(){disposed=true;lifetime.Cancel();weather.Dispose();calendar.Dispose();models.Dispose();usage.Dispose();accounts.Dispose();}
     }
 
     internal static class WindowsDownloads {

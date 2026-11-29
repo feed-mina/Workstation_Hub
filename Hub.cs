@@ -104,7 +104,11 @@ namespace MinaDesk {
             else win.Send(Snapshot());
             if(win.Key=="log")SendHistory();
             if(win.Key=="dev"){win.Send(developer.Snapshot());DeliverDeveloper(win);}
-            if(win.Key=="widgets"){win.Send(developer.WidgetSnapshot());win.Send(developer.UsageSnapshot());}
+            if(win.Key=="widgets"){
+                win.Send(developer.WidgetSnapshot());
+                win.Send(developer.CalendarSnapshot());
+                win.Send(developer.UsageSnapshot());
+            }
             RefreshSampling();
             if(win.Key=="macro"){DeliverMacro(win);RefreshSkills();}
             else if(win.Key=="dev" && !Config.Panels["macro"].Enabled)RefreshSkills();
@@ -351,7 +355,7 @@ namespace MinaDesk {
                 if(linked&&!Config.Panels["home"].Enabled){sender.Send(new {kind="notice",text="트레이에서 스마트홈을 먼저 켜세요."});return;}
                 if(id=="work_start"||id=="work_end"){
                     bool on=id=="work_start";mode=on?"업무":"퇴근";
-                    if(on){text=skills.StartApps();AddLog("매크로","업무 시작 · 선택한 AI 앱 열기 요청");Broadcast();sender.Send(new {kind="notice",text});return;}
+                    if(on){text=skills.StartApps(developer.WorkSite);AddLog("매크로","업무 시작 · 선택한 AI 앱 열기 요청");Broadcast();sender.Send(new {kind="notice",text});return;}
                     AddLog("매크로","퇴근 · PC 잠금 요청");
                     text=await commands.Execute("pc_lock",sender);
                     if(!ending){AddLog("PC 명령",text);Broadcast();sender.Send(new {kind="notice",text});}
@@ -382,4 +386,3 @@ namespace MinaDesk {
         }
     }
 }
-

@@ -171,6 +171,9 @@ class SmartHomeTests {
                 var job=archive.Jobs.Single(j=>j.Day==item.Day);
                 Check(job.State=="ready"&&File.Exists(job.Output),"real clip render completes without automatic upload");
                 Check(File.Exists(clip)&&File.Exists(item.Path),"source and archived original preserved");
+                var original=await MediaTools.Probe(ffmpeg,job.Output,CancellationToken.None);
+                Check(Math.Abs(original.Seconds-1)<0.05,"original clip mode preserves duration");
+                await TenMinuteClips(folder,ffmpeg,config,archive,room.Id,item,photo);
                 var photoJob=archive.Jobs.First(j=>j.Mode=="images10");
                 await MediaTools.Render(config,photoJob,archive.Items.Where(i=>photoJob.Inputs.Contains(i.Id)).ToList(),CancellationToken.None);
                 var result=await MediaTools.Probe(ffmpeg,photoJob.Output,CancellationToken.None);
@@ -178,6 +181,57 @@ class SmartHomeTests {
             }
         }
     }
+    static async Task TenMinuteClips(string folder,string ffmpeg,SmartSettings config,ArchiveEngine archive,string room,ArchiveItem first,byte[] photo) {
+        var cancel=CancellationToken.None;
+        string second=Path.Combine(folder,"20261123_120001.mkv");
+        await MediaTools.Run(ffmpeg,"-hide_banner -loglevel error -y -f lavfi -i color=c=blue:s=90x160:r=15:d=1.5 -f lavfi -i anullsrc=r=48000:cl=mono:d=4 -c:v mpeg4 -c:a aac "+ProjectLauncher.Quote(second),60,cancel);
+        await archive.Import(second,room,null);
+        await archive.Capture(room,photo,first.CapturedUtc,cancel);
+        config.VideoMode=MediaTools.TenMinuteClips;
+        await archive.Prepare(room,first.Day);
+        await archive.Prepare(room,first.Day);
+        var shortJob=archive.Jobs.Single(j=>j.Day==first.Day&&j.Mode==MediaTools.TenMinuteClips);
+        Check(shortJob.Inputs.Count==2,"ten-minute mode can re-edit an existing day and selects video from mixed originals");
+        await archive.Tick();
+        Check(shortJob.State=="ready","short clips render locally: "+shortJob.Detail);
+        var shortRender=await MediaTools.Probe(ffmpeg,shortJob.Output,cancel,true);
+        Check(Math.Abs(shortRender.Seconds-600)<0.001,"mixed short clips render to exactly 600 seconds");
+        Check(await FrameColor(ffmpeg,shortJob.Output,folder,"0.5",false) &&
+            await FrameColor(ffmpeg,shortJob.Output,folder,"1.3",true) &&
+            await FrameColor(ffmpeg,shortJob.Output,folder,"2.8",false),"short clips keep chronological order and repeat at their video length");
+
+        var yesterday=DateTime.Today.AddDays(-1);
+        var beforeFirst=first.CapturedUtc.ToLocalTime().Date.AddDays(-1);
+        var longDay=yesterday<beforeFirst?yesterday:beforeFirst;
+        string longFirst=Path.Combine(folder,"long-green.mp4");
+        string longSecond=Path.Combine(folder,"long-blue.mp4");
+        await MediaTools.Run(ffmpeg,"-hide_banner -loglevel error -y -f lavfi -i color=c=green:s=64x48:r=2:d=360 -c:v libx264 "+ProjectLauncher.Quote(longFirst),60,cancel);
+        await MediaTools.Run(ffmpeg,"-hide_banner -loglevel error -y -f lavfi -i color=c=blue:s=48x64:r=2:d=360 -c:v libx264 "+ProjectLauncher.Quote(longSecond),60,cancel);
+        var last=await archive.Import(longSecond,room,longDay.AddHours(13).ToUniversalTime());
+        await archive.Import(longFirst,room,longDay.AddHours(12).ToUniversalTime());
+        config.DailyJobs=true;
+        config.RunHour=0;
+        await archive.Tick();
+        var longJob=archive.Jobs.Single(j=>j.Day==last.Day);
+        Check(longJob.State=="ready","scheduled long clips render locally: "+longJob.Detail);
+        var longRender=await MediaTools.Probe(ffmpeg,longJob.Output,cancel,true);
+        Check(Math.Abs(longRender.Seconds-600)<0.001,"long clips render to exactly 600 seconds");
+        Check(await FrameColor(ffmpeg,longJob.Output,folder,"290",false) &&
+            await FrameColor(ffmpeg,longJob.Output,folder,"310",true) &&
+            await FrameColor(ffmpeg,longJob.Output,folder,"599",true),"long clips play faster in capture order through the final scene");
+        Check(Directory.GetDirectories(Path.GetDirectoryName(longJob.Output),"*.clips").Length==0,"clip render removes intermediate segments");
+    }
+
+    static async Task<bool> FrameColor(string ffmpeg,string video,string folder,string seconds,bool blue) {
+        string frame=Path.Combine(folder,"frame.bmp");
+        await MediaTools.Run(ffmpeg,"-hide_banner -loglevel error -y -ss "+seconds+" -i "+ProjectLauncher.Quote(video)
+            +" -frames:v 1 -update 1 "+ProjectLauncher.Quote(frame),60,CancellationToken.None);
+        using(var image=new Bitmap(frame)) {
+            var color=image.GetPixel(image.Width/2,image.Height/2);
+            return blue?color.B>color.G+50:color.G>color.B+50;
+        }
+    }
+
     static int Main(string[] args) {
         string folder=Path.Combine(Path.GetTempPath(),"Hub-smart-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
         try { Ha().GetAwaiter().GetResult();RoomChoices().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }

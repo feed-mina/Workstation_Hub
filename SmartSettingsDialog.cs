@@ -18,6 +18,7 @@ namespace MinaDesk {
         readonly CheckBox watch, daily, upload, capture;
         readonly NumericUpDown hour;
         readonly ComboBox mode;
+        static readonly string[] VideoModes={"clips","images10",MediaTools.TenMinuteClips};
         readonly Label connection, google, footer;
         readonly Button refresh, save;
         readonly SmartRoomSettings roomSettings;
@@ -83,9 +84,13 @@ namespace MinaDesk {
             var automation=theme.Section("자동 처리");
             mode=new ComboBox { AccessibleName="영상 편집 방식",DropDownStyle=ComboBoxStyle.DropDownList,Width=275,
                 FlatStyle=FlatStyle.Flat,BackColor=theme.Page,ForeColor=theme.Ink };
-            mode.Items.AddRange(new object[]{"영상 클립 · 원래 길이로 연결","사진 원본 · 10분으로 편집"});
-            mode.SelectedIndex=draft.VideoMode=="images10"?1:0;
+            mode.Items.AddRange(new object[]{"영상 클립 · 원래 길이로 연결","사진 원본 · 10분으로 편집","타임랩스 영상 클립 · 10분으로 편집"});
+            mode.SelectedIndex=Math.Max(0,Array.IndexOf(VideoModes,draft.VideoMode));
             AddField(automation,"영상 편집 방식",mode);
+            var durationHelp=theme.Text("클립을 촬영 순서로 연결합니다. 10분보다 짧으면 반복하고, 길면 빠르게 재생합니다.");
+            mode.SelectedIndexChanged+=(s,e)=>durationHelp.Visible=mode.SelectedIndex==2;
+            SmartSetupTheme.Add(automation,durationHelp);
+            durationHelp.Visible=mode.SelectedIndex==2;
             watch=theme.Check("앱 실행 중 폴더 자동 수집",draft.WatchFolder);
             capture=theme.Check("연결한 카메라를 약 6초마다 사진으로 수집",draft.CaptureCamera);
             daily=theme.Check("전날 원본을 매일 예약 편집",draft.DailyJobs);
@@ -278,7 +283,7 @@ namespace MinaDesk {
                 if(!String.IsNullOrWhiteSpace(ffmpeg.Text) && (!File.Exists(ffmpeg.Text.Trim())||!File.Exists(Path.Combine(Path.GetDirectoryName(ffmpeg.Text.Trim()),"ffprobe.exe"))))throw new ArgumentException("ffmpeg.exe와 ffprobe.exe가 있는 폴더를 확인하세요.");
                 draft.Inbox=input;draft.Archive=output;draft.Ffmpeg=ffmpeg.Text.Trim();draft.WatchFolder=watch.Checked;
                 draft.DailyJobs=daily.Checked;draft.AutoUpload=upload.Checked;draft.CaptureCamera=capture.Checked;
-                draft.RunHour=(int)hour.Value;draft.VideoMode=mode.SelectedIndex==1?"images10":"clips";
+                draft.RunHour=(int)hour.Value;draft.VideoMode=VideoModes[mode.SelectedIndex];
                 if((draft.WatchFolder||draft.DailyJobs) && String.IsNullOrEmpty(draft.Ffmpeg))throw new ArgumentException("자동 영상 작업을 켜기 전에 FFmpeg 위치를 지정하세요.");
                 if(draft.AutoUpload && String.IsNullOrEmpty(draft.OAuthTokensProtected))throw new ArgumentException("유튜브 계정을 연결한 후 자동 업로드를 켜세요.");
                 if(draft.CaptureCamera && (String.IsNullOrEmpty(draft.HaTokenProtected)||!draft.Rooms.Any(r=>!String.IsNullOrWhiteSpace(r.Camera))))throw new ArgumentException("사진 수집을 켜기 전에 Home Assistant와 수집할 카메라를 연결하세요.");

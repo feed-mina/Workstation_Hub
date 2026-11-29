@@ -137,8 +137,21 @@ button.dev-card[aria-pressed=true]{background:var(--sun);color:#153522}
 .widget-calendar{margin:7px 0}
 .widget-calendar-week,#calendar-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;font-size:10px}
 .widget-calendar-week{color:var(--muted);margin-bottom:3px}
-#calendar-days span{display:grid;place-items:center;border-radius:5px;min-height:19px}
-#calendar-days span[aria-current=date]{background:var(--lime);color:#0f3021;font-weight:bold}
+.dev-widgets #calendar-days button{display:grid;justify-items:center;align-content:center;min-height:24px;padding:2px 0;border-radius:5px;border:1px solid transparent;background:transparent;line-height:1.05}
+.dev-widgets #calendar-days button:hover{background:var(--desk-raised)}
+.dev-widgets #calendar-days button[aria-current=date]{border-color:var(--lime)}
+.dev-widgets #calendar-days button[aria-pressed=true]{background:var(--lime);color:#0f3021;font-weight:bold}
+.calendar-dots{display:flex;gap:3px;height:6px;align-items:center}
+.calendar-dot{display:inline-block;vertical-align:middle;width:5px;height:5px;border-radius:100%}
+.calendar-dot.google{background:#94caff}.calendar-dot.work{background:var(--lime)}
+#calendar-days button[aria-pressed=true] .google{background:#23518b}
+#calendar-days button[aria-pressed=true] .work{background:#255838}
+#calendar-preview button[aria-pressed=false]{opacity:.66}
+.calendar-preview{margin-top:6px;padding:5px 7px;border:1px solid var(--desk-edge);border-radius:7px;background:var(--desk-input)}
+.calendar-preview h3,.calendar-preview small,.calendar-preview li{font-size:11px;margin:0}
+.calendar-preview ul{list-style:none;padding:0;margin:0;max-height:112px;overflow:auto}
+.calendar-preview li{padding:4px 0;display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:5px;align-items:baseline;border-top:1px solid var(--desk-edge);overflow-wrap:anywhere}
+.calendar-preview li small{font-size:10px}
 .widget-buttons{margin-top:5px}
 .widget-buttons button{padding:4px 8px}
 .usage-status:empty{display:none}
