@@ -77,7 +77,6 @@ const claude={id:'claude',linked:true,status:'Claude Code · 이전 수신값',m
  windows:[{minutes:10080,remaining:40,resetsAt:null}]};
 view.receive({kind:'ai-usage-state',busy:false,providers:[codex,claude]});
 assert.equal(get('usage-native').hidden,false);
-assert.equal(get('usage-legacy').hidden,true);
 assert.match(get('usage-codex-windows').text,/68% 남음.*새 값 대기/);
 assert.match(get('usage-codex-reset').text,/^0회 · 자동 조회$/);
 assert.match(get('usage-claude-windows').text,/미제공.*40% 남음.*리셋 시각 미제공/);
@@ -92,4 +91,55 @@ view.receive({kind:'ai-usage-state',busy:false,providers:[codex,{...claude,linke
 assert.equal(get('usage-manual').hidden,true);
 assert.equal(get('usage-claude-reset').text,'확인 필요');
 assert.match(get('usage-claude-windows').text,/연결 필요/);
+
+// The usage buttons open an in-app summary popup instead of a web page.
+const popupElements=new Map();
+const pick=id=>{if(!popupElements.has(id))popupElements.set(id,new Element());return popupElements.get(id);};
+const popupButtons=['codex','claude'].map(id=>Object.assign(new Element('button'),{dataset:{usagePopup:id}}));
+const popupEvents=[],popupWindow={addEventListener(){}};
+const popupEnv=vm.createContext({window:popupWindow,setInterval:()=>0,clearInterval(){},
+ document:{createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),getElementById:pick,
+  querySelectorAll:selector=>selector==='[data-usage-popup]'?popupButtons:[]}});
+vm.runInContext(write('developer.js'),popupEnv);
+const widgets=popupWindow.developerView;
+widgets.setup('widgets',(type,details)=>popupEvents.push({type,details}));
+const summary=()=>pick('usage-dialog-summary');
+popupButtons[0].onclick();
+assert.equal(pick('usage-dialog').open,true);
+assert.equal(pick('usage-dialog-title').text,'Codex 사용량');
+assert.match(summary().text,/아직 받지 못했습니다/);
+assert.equal(popupEvents.at(-1).details.id,'usage-refresh','opening without data asks the hub for values');
+popupEvents.length=0;
+widgets.receive({kind:'ai-usage-state',busy:false,providers:[codex,claude]});
+assert.match(summary().text,/^순조롭습니다/);
+assert.equal(summary().dataset.tone,'ok');
+assert.match(pick('usage-dialog-windows').text,/5시간 한도.*68% 남음.*리셋까지 10분/);
+assert.equal(pick('usage-dialog-reset').text,'0회 · 자동 조회');
+assert.equal(pick('usage-tab-codex').attributes['aria-pressed'],'true');
+assert.equal(pick('usage-dialog-accounts').hidden,true);
+assert.equal(popupEvents.length,0,'fresh values are not re-requested');
+pick('usage-dialog-web').onclick();
+assert.equal(popupEvents.at(-1).details.id,'usage-codex','the web page stays one click away');
+pick('usage-tab-claude').onclick();
+assert.equal(pick('usage-dialog-title').text,'Claude 사용량');
+assert.equal(pick('usage-dialog').dataset.provider,'claude');
+assert.match(pick('usage-dialog-windows').text,/주간 한도.*40% 남음/);
+assert.equal(pick('usage-dialog-reset').text,'1회 · 직접 입력');
+const paced=windows=>widgets.receive({kind:'ai-usage-state',busy:false,providers:[codex,{...claude,checkedAt:now,windows}]});
+paced([{minutes:300,remaining:30,resetsAt:now+4*3600}]);
+assert.match(summary().text,/^평소보다 빠르게.*5시간 한도 30% 남음 · 리셋까지 4시간/);
+assert.equal(summary().dataset.tone,'warn');
+paced([{minutes:300,remaining:12,resetsAt:now+40*60}]);
+assert.match(summary().text,/^아껴 쓰세요\. 5시간 한도 12% 남음 · 리셋까지 40분/);
+paced([{minutes:300,remaining:90,resetsAt:now+3600},{minutes:10080,remaining:6,resetsAt:now+2*86400}]);
+assert.match(summary().text,/^거의 다 썼습니다\. 주간 한도 6% 남음 · 리셋까지 2일/);
+paced([{minutes:300,remaining:0,resetsAt:now+1800}]);
+assert.match(summary().text,/^5시간 한도를 모두 사용했습니다 · 리셋까지 30분/);
+assert.equal(summary().dataset.tone,'low');
+widgets.receive({kind:'ai-usage-state',busy:true,providers:[codex,{...claude,linked:false,windows:[],reset:null}]});
+assert.match(summary().text,/연결되어 있지 않습니다/);
+assert.equal(pick('usage-dialog-accounts').hidden,false);
+assert.equal(pick('usage-dialog-refresh').disabled,true);
+pick('usage-dialog-close').onclick();
+assert.equal(pick('usage-dialog').open,false);
 console.log('PASS hardware and AI UI: account states, model comparisons, quota windows, expired resets and unavailable counts');

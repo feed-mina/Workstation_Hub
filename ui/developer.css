@@ -175,8 +175,20 @@ button.dev-card[aria-pressed=true]{background:var(--sun);color:#153522}
 .usage-setup-details textarea{display:block;width:100%;margin:3px 0 7px;padding:5px;overflow-wrap:anywhere}
 .usage-setup-details label{display:block;margin-top:4px}
 #usage-native>small{display:block;margin:5px 0}
-#usage-links,#usage-manual{margin-top:5px;font-size:11px}
-#usage-links summary,#usage-manual summary{width:fit-content;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+#usage-manual{margin-top:5px;font-size:11px}
+#usage-manual summary{width:fit-content;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.usage-dialog{width:min(360px,94vw)}
+.usage-dialog-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:8px 0 2px}
+.usage-dialog-tabs button{min-height:28px;font-size:11px;background:var(--desk-surface)}
+.usage-dialog-tabs button[aria-pressed=true]{background:var(--lime);color:#153522;border-color:var(--lime);font-weight:650}
+.usage-dialog[data-provider=claude] .usage-dialog-tabs button[aria-pressed=true]{background:#aed7fc;border-color:#aed7fc;color:#14304a}
+.usage-dialog .usage-dialog-summary{margin:8px 0 6px;padding:7px 9px;border-radius:6px;background:var(--desk-input);border-left:3px solid var(--lime);font-size:12px;font-weight:650;line-height:1.45;white-space:normal}
+.usage-dialog-summary[data-tone=warn]{border-left-color:#ffd88a}
+.usage-dialog-summary[data-tone=low]{border-left-color:#ff9f8a;color:#ffd4af}
+.usage-dialog-summary[data-tone=wait]{border-left-color:var(--desk-edge);color:var(--muted);font-weight:500}
+.usage-dialog .usage-window small,.usage-dialog-state{display:block;font-size:11px;color:var(--muted)}
+.usage-dialog[data-provider=claude] .usage-window progress{color:#aed7fc}
+.usage-dialog-state{margin-top:4px}
 .pc-sensors{margin:8px 0 0;padding:5px 9px;border:1px solid var(--desk-edge);border-radius:10px;background:var(--desk-surface)}
 .pc-sensors dl{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 .pc-sensors dl div{min-width:0;align-items:start}
