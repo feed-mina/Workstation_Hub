@@ -13,7 +13,7 @@ using System.Threading.Tasks;
 
 namespace MinaDesk {
     internal sealed class HaEntity {
-        internal string Id, Name, State;
+        internal string Id, Name, State, Updated;
         internal int Features;
         internal Dictionary<string,object> Attributes;
         internal bool Available { get { return State!="unavailable" && State!="unknown"; } }
@@ -21,6 +21,8 @@ namespace MinaDesk {
             object value;
             return Attributes!=null && Attributes.TryGetValue(key,out value)?value:null;
         }
+        internal string MediaTitle { get { return Attribute("media_title") as string; } }
+        internal string MediaRevision { get { return String.Join("\n",State,Updated,Attribute("media_content_id"),MediaTitle); } }
         internal bool HasOption(string key,string option) {
             var values=Attribute(key) as IEnumerable;
             return values!=null && values.Cast<object>().Any(value=>String.Equals(option,value as string,StringComparison.Ordinal));
@@ -71,8 +73,9 @@ namespace MinaDesk {
             foreach(Dictionary<string,object> state in states) {
                 var attributes=(Dictionary<string,object>)state["attributes"];
                 string id=(string)state["entity_id"];
+                object updated;state.TryGetValue("last_updated",out updated);
                 object name,features;
-                entities[id]=new HaEntity { Id=id,State=(string)state["state"],Attributes=attributes,
+                entities[id]=new HaEntity { Id=id,State=(string)state["state"],Updated=updated as string,Attributes=attributes,
                     Name=attributes.TryGetValue("friendly_name",out name)?Convert.ToString(name):id,
                     Features=attributes.TryGetValue("supported_features",out features)?Convert.ToInt32(features):0 };
             }
@@ -96,6 +99,15 @@ namespace MinaDesk {
         internal object View(string id) {
             var entity=Find(id);
             return entity==null?null:new { id=entity.Id,name=entity.Name,state=entity.State,available=UpdatedUtc.HasValue&&entity.Available };
+        }
+        internal bool CanPlayMusic(string id) { return Can(id,512) && Services.Contains("music_assistant.play_media"); }
+        internal bool CanStopMusic(string id) { return Can(id,4096) && Services.Contains("media_player.media_stop"); }
+        internal Task<object> PlayMusic(SmartSettings settings,string entity,string address,string type,CancellationToken token) {
+            if(!CanPlayMusic(entity) || !Regex.IsMatch(entity??"", @"\Amedia_player\.[a-z0-9_]+\z"))
+                throw new InvalidOperationException("Music Assistant에 연결된 스피커를 확인하세요.");
+            return Request(settings,"services/music_assistant/play_media",new {
+                entity_id=entity,media_id=address,media_type=type,enqueue="replace"
+            },token);
         }
         internal bool Can(string id,int feature) {
             var entity=Find(id);
