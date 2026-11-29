@@ -64,7 +64,7 @@ namespace MinaDesk {
             return new {
                 status=ha.Status,updatedUtc=ha.UpdatedUtc.HasValue?ha.UpdatedUtc.Value.ToString("o"):null,error,
                 connected=ha.UpdatedUtc.HasValue,busy=executing,archive=archive==null?null:archive.Snapshot(),
-                watch=config.WatchFolder,daily=config.DailyJobs,autoUpload=config.AutoUpload,capture=config.CaptureCamera,
+                watch=config.WatchFolder,daily=config.DailyJobs,autoUpload=config.AutoUpload,capture=config.CaptureCamera,videoMode=config.VideoMode,
                 youtubeConnected=!String.IsNullOrEmpty(config.OAuthTokensProtected),
                 rooms=config.Rooms.Select(r=>new {
                     id=r.Id,name=r.Name,vacuum=ha.View(r.Vacuum),speaker=ha.View(r.Speaker),window=ha.View(r.Window),dryer=ha.View(r.Dryer),camera=ha.View(r.Camera),
@@ -126,11 +126,17 @@ namespace MinaDesk {
                 return "촬영 시각 확인을 마쳤습니다.";
             }
             if(action=="prepare" || action=="prepare-extra") {
-                if(action=="prepare-extra")id=archive.Jobs.Single(j=>j.Id==id).Day;
+                bool additional=action=="prepare-extra";
+                string mode=config.VideoMode;
+                if(additional) {
+                    var existing=archive.Jobs.Single(j=>j.Id==id);
+                    id=existing.Day;mode=existing.Mode??config.VideoMode;
+                }
                 DateTime day;
                 if(!DateTime.TryParseExact(id,"yyyy-MM-dd",System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.None,out day))throw new ArgumentException("편집할 촬영 날짜를 선택하세요.");
-                if(config.VideoMode=="images10" && MessageBox.Show(owner,"수집된 사진으로 10분 영상을 만듭니다. 장면이 적거나 누락된 시간에는 같은 사진이 반복됩니다. 편집할까요?","사진 편집 확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)return "편집 취소";
-                await archive.Prepare(room.Id,id,action=="prepare-extra");return "날짜별 영상 편집을 준비했습니다.";
+                if(mode=="images10" && MessageBox.Show(owner,"수집된 사진으로 10분 영상을 만듭니다. 장면이 적거나 누락된 시간에는 같은 사진이 반복됩니다. 편집할까요?","사진 편집 확인",MessageBoxButtons.YesNo)!=DialogResult.Yes)return "편집 취소";
+                await archive.Prepare(room.Id,id,additional,mode);
+                return mode==MediaTools.TenMinuteClips?"10분 타임랩스 편집을 준비했습니다.":"날짜별 영상 편집을 준비했습니다.";
             }
             if(action=="retry") { await archive.Retry(id);return "작업 재시도 예약됨"; }
             if(action=="resolve-upload") {

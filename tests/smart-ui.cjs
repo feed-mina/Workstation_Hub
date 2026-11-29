@@ -24,4 +24,19 @@ assert(text(ids['smart-cards']).includes('창문 · 닫힘'));
 assert(button('업로드 결과 확인'));assert(button('늦게 온 원본만 추가 편집'));
 state.busy=true;context.window.smartHomeView.render(state);
 assert(button('시작').disabled&&ids['smart-settings'].disabled);
-console.log('PASS smart-home UI: capability gating, unknown sensor, mapped room action, review, late originals, busy controls');
+state.busy=false;
+state.videoMode='clips10';
+state.archive.items=[
+  {name:'여행.mp4',roomId:'bedroom',day:'2026-11-23',dateConfirmed:true,image:false,bytes:100},
+  {name:'사진.jpg',roomId:'bedroom',day:'2026-11-24',dateConfirmed:true,image:true,bytes:100}
+];
+state.archive.photoCounts=[{roomId:'bedroom',day:'2026-11-25',count:2,longestGapSeconds:6}];
+state.archive.jobs[0].mode='clips10';
+context.window.smartHomeView.render(state);
+const dates=all(ids['smart-cards']).find(item=>item.tag==='select');
+assert.deepEqual(dates.children.map(option=>option.value),['2026-11-23']);
+dates.value='2026-11-23';
+button('10분 타임랩스 만들기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'prepare',roomId:'bedroom',itemId:'2026-11-23'});
+assert(text(ids['smart-cards']).includes('타임랩스 10분'));
+console.log('PASS smart-home UI: room controls, upload review, and ten-minute clip selection');
