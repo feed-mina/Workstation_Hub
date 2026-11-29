@@ -13,6 +13,14 @@
    card('prompt-1','프롬프트 1','chat','prompt'),card('prompt-2','프롬프트 2','chat','prompt'),
    card('prompt-3','프롬프트 3','chat','prompt'),card('codex-settings','앱 설정','settings')
   ],
+  'Claude':[
+   card('claude-compose','Claude 작업','file','draft'),card('claude-execution','실행 설정','settings','choice'),
+   card('claude-sessions','저장한 대화','clock','session'),card('claude-continue','이어서 하기','terminal'),
+   card('claude-app','클로드 앱 열기','chat'),card('git-graph','Git 검토','branch','read'),
+   card('local-checks','로컬 검증','shield','confirm'),card('skills-menu','스킬','star','read'),
+   card('prompt-1','프롬프트 1','chat','prompt'),card('prompt-2','프롬프트 2','chat','prompt'),
+   card('prompt-3','프롬프트 3','chat','prompt'),card('claude-info','사용량 · 안내','link','read')
+  ],
   'GitHub':[
    card('gh-hub','Workstation_Hub','star','select'),card('gh-work-cycle','work-cycle','star','select'),card('project','저장소 선택','list','select'),card('gh-code','코드','code','read'),
    card('gh-branches','브랜치','branch','read'),card('gh-commits','커밋','clock','read'),card('gh-search','코드 검색','search','search'),card('gh-open','웹으로 열기','link'),
@@ -52,9 +60,10 @@
   download:'M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4',cloud:'M5 18h14a4 4 0 0 0 0-8 7 7 0 0 0-13-2 5 5 0 0 0-1 10',
   monitor:'M3 4h18v13H3zM12 17v4m-5 0h10'
  };
- const modes={open:'열기',select:'선택',choice:'설정',read:'조회',search:'검색',pr:'PR 조회',compare:'브랜치 선택','compare-models':'최신 · 기존 모델',confirm:'확인 필요',draft:'요청 준비',prompt:'요청 저장',thread:'채팅 링크',help:'앱에서 실행'};
- const titles={'Codex':'AI 작업 제어','GitHub':'저장소 및 개발 흐름','도구':'Windows 도구','웹앱':'웹 바로가기','폴더':'이 PC의 폴더'};
+ const modes={open:'열기',select:'선택',choice:'설정',read:'조회',search:'검색',pr:'PR 조회',compare:'브랜치 선택','compare-models':'최신 · 기존 모델',confirm:'확인 필요',draft:'요청 준비',prompt:'요청 저장',thread:'채팅 링크',session:'대화 번호',help:'앱에서 실행'};
+ const titles={'Codex':'AI 작업 제어','Claude':'Claude 작업 제어','GitHub':'저장소 및 개발 흐름','도구':'Windows 도구','웹앱':'웹 바로가기','폴더':'이 PC의 폴더'};
  const hints={'Codex':'선택한 프로젝트의 작업을 준비하고 시작합니다.',
+   'Claude':'이 PC의 Claude Code로 요청을 보내고, 끝나면 이 창에 답을 표시합니다.',
    'GitHub':'선택한 저장소의 실제 데이터를 조회합니다. PR·이슈는 GitHub에서 작성합니다.',
    '도구':'현재 PC에서 실행합니다. 집중 모드는 허브의 집중 표시를 바꿉니다.',
    '웹앱':'기본 브라우저에서 엽니다. 개인 링크는 바로가기 설정에서 저장하세요.',
@@ -79,6 +88,7 @@
   if(state)publish(type,{scope:state.scope,id,value,...extra});
  }
  function choose(id,value){send('developer-choose',id,value);}
+ const claude=()=>active==='Claude';
  function run(id,value,extra){
   pendingAction=document.activeElement;
   send('developer-run',id,value,extra);
@@ -114,6 +124,24 @@
    action('저장',()=>{send('developer-choose','execution',model.value,{effort:effort.value,runner:runner?.value});closeDialog();},true);
   });
  }
+ function dialogClaudeExecution(item){
+  dialog(item.label,'새 Claude 작업에 사용할 모델, 생각 깊이와 권한을 이 PC에 저장합니다. 매크로 패드의 Claude 버튼은 항상 읽기만으로 실행합니다.',(body,action)=>{
+   const model=field(body,'모델',node('select')),effort=field(body,'생각 깊이',node('select')),permission=field(body,'권한',node('select'));
+   options(model,state.claude.models.map(value=>[value,value]),state.claude.model);
+   options(effort,state.claude.efforts.map(value=>[value,value]),state.claude.effort);
+   options(permission,state.claude.permissions.map(value=>[value,value]),state.claude.permission);
+   body.append(node('p','파일 고치기 허용은 Claude가 프로젝트 파일을 묻지 않고 고칩니다. 명령 실행처럼 그 밖의 허락이 필요한 동작은 실행하지 않습니다.','dev-muted'));
+   action('저장',()=>{send('developer-choose','claude-execution',model.value,{effort:effort.value,permission:permission.value});closeDialog();},true);
+  });
+ }
+ function dialogSession(item){
+  const slot=Number(item.id.slice(-1))-1;
+  dialog(item.label,'Claude Code의 대화 번호를 이 프로젝트에 저장해 터미널에서 이어 엽니다.',(body,action)=>{
+   const input=field(body,'대화 번호',node('input'));input.placeholder='550e8400-e29b-41d4-a716-446655440000';input.maxLength=36;input.value=state.claude.sessions[slot];
+   action('번호 저장',()=>{choose(item.id,input.value);closeDialog();});
+   if(state.claude.sessions[slot])action('터미널에서 이어 열기',()=>{closeDialog();run(item.id);},true);
+  });
+ }
  const requestTypes=[
   ['codex-compose','작성창'],['codex-approval','확인 요청'],['codex-bug','버그 수정'],
   ['codex-feature','기능 개발'],['codex-analyze','코드 분석'],['codex-refactor','리팩터링']
@@ -136,10 +164,12 @@
  function dialogDraft(item){
   const prompt=item.mode==='prompt',number=prompt?Number(item.id.slice(-1))-1:0;
   const cloud=state.project?.location==='cloud';
-  const help=[state.project?.name,state.branch,cloud?'GitHub Actions':'이 PC',state.model,state.effort].filter(Boolean).join(' · ');
+  const quick=item.id==='claude-ask',ai=quick||claude()?'claude':'gpt';
+  const help=(ai==='claude'?[state.project?.name,state.branch,'이 PC',state.claude.model,state.claude.effort,quick?'읽기만':state.claude.permission]:
+   [state.project?.name,state.branch,cloud?'GitHub Actions':'이 PC',state.model,state.effort]).filter(Boolean).join(' · ');
   dialog(item.label,help,(body,action)=>{
-   let skill,kind=item.id;
-   if(item.id==='codex-compose'){
+   let skill,kind=item.id==='claude-compose'?'codex-compose':item.id;
+   if(kind==='codex-compose'){
     const list=node('fieldset','','dev-request-types');
     list.append(node('legend','요청 유형'));
     const grid=node('div','','dev-menu');
@@ -156,15 +186,16 @@
     options(skill,[['','스킬 선택'],...state.catalog.map(s=>[s.id,s.name+' · '+s.source])],'');
    }
    const text=field(body,'요청문',node('textarea'));text.maxLength=4000;text.rows=5;
-   text.value=prompt?state.prompts[number]:(item.request??state.requests[item.id]??'');
+   text.value=prompt?state.prompts[number]:(item.request??state.requests[kind]??'');
    text.required=true;
    if(prompt)action('이 프로젝트에 저장',()=>{choose(item.id,text.value);closeDialog();});
-   const launch=action(state.desktop===false?'요청 복사 · Codex 열기':cloud?'GitHub Actions에서 시작':
+   const launch=action(ai==='claude'?(state.project?.folder&&!cloud?'Claude에서 시작':'Claude 앱 작성창 열기'):
+    state.desktop===false?'요청 복사 · Codex 열기':cloud?'GitHub Actions에서 시작':
     state.project?.folder?'Codex에서 시작':'Codex 작성창 열기',()=>{
     if(!body.closest('dialog').open||!text.reportValidity())return;
     if(skill&&!skill.reportValidity())return;
     const value=text.value,selected=skill?.value;
-    closeDialog();run(kind,value,{skill:selected});
+    closeDialog();run(kind,value,{skill:selected,provider:ai});
    },true);
    if(skill){skill.required=true;launch.disabled=true;skill.onchange=()=>{launch.disabled=!skill.value;};}
   });
@@ -237,6 +268,14 @@
  function activate(item){
   if(!state||state.running)return;
   if(item.id==='execution'){dialogExecution(item);return;}
+  if(item.id==='claude-execution'){dialogClaudeExecution(item);return;}
+  if(item.id==='claude-sessions'){
+   dialogMenu(item.label,[['마지막 대화 이어 열기',()=>run('claude-last')],
+    ...state.claude.sessions.map((_,index)=>['대화 '+(index+1),()=>dialogSession(card('claude-recent-'+(index+1),'대화 '+(index+1),'clock','thread'))])]);return;
+  }
+  if(item.id==='claude-info'){
+   dialogMenu(item.label,[['사용량 화면',()=>run('claude-usage')],['로그인 안내',()=>run('claude-guide')],['AI 계정 확인',()=>$('dev-ai').click()]]);return;
+  }
   if(item.id==='saved-chats'){
    dialogMenu(item.label,state.threads.map((_,index)=>['채팅 '+(index+1),()=>dialogThread(card('codex-recent-'+(index+1),'채팅 '+(index+1),'clock','thread'))]));return;
   }
@@ -283,7 +322,7 @@
  }
  function renderCards(){
   const query=$('dev-search').value.trim().toLowerCase();
-  const list=groups[active].filter(item=>item.label.toLowerCase().includes(query)||item.id==='codex-compose'&&requestTypes.some(([,label])=>label.includes(query)));
+  const list=groups[active].filter(item=>item.label.toLowerCase().includes(query)||(item.id==='codex-compose'||item.id==='claude-compose')&&requestTypes.some(([,label])=>label.includes(query)));
   const cards=$('dev-cards');
   cards.replaceChildren();
   for(const item of list){
@@ -299,6 +338,7 @@
   for(const item of $('dev-cards').querySelectorAll('button')){
    item.disabled=!state||state.running;
    if(item.dataset.card==='execution'&&state)item.querySelector('small').textContent=state.model+' · '+state.effort;
+   if(item.dataset.card==='claude-execution'&&state?.claude)item.querySelector('small').textContent=state.claude.model+' · '+state.claude.permission;
    if(item.dataset.card==='tool-focus')item.setAttribute('aria-pressed',String(state?.focus===true));
   }
  }
@@ -308,6 +348,9 @@
    if($('dev-dialog').open&&dialogScope!==data.scope)closeDialog();
   }
   state=data;const p=data.project;
+  // The Claude tab needs the Windows hub's local Claude Code runner.
+  const claudeTab=[...$('dev-tabs').children].find(tab=>tab.textContent==='Claude');
+  if(claudeTab){claudeTab.hidden=data.desktop===false||!data.claude;if(claudeTab.hidden&&claude())changeTab('Codex');}
   options($('dev-project'),[['','프로젝트 선택'],...data.projects.map(item=>[item.id,(item.cloud?'☁ ':'')+item.name])],p?.id);
   const branchLabel=data.branchBusy?'조회 중':p?.repository?'기본 브랜치':'GitHub 프로젝트 필요';
   options($('dev-branch'),[...(!data.branches.includes(data.branch)?[['',branchLabel]]:[]),...data.branches.map(name=>[name,name])],data.branches.includes(data.branch)?data.branch:'');
@@ -383,7 +426,7 @@
    const label=node('div');label.append(node('b',row.title),node('small',row.commit.slice(0,8)+' · '+row.detail+(row.parents.length>1?' · 병합 커밋':'')));
    const actions=node('div','','dev-result-actions');
    if(row.open)actions.append(button('GitHub ↗',()=>send('developer-result-open',null,null,{key:data.key,index:String(row.index)})));
-   actions.append(button('Codex에 검토 요청',()=>dialogDraft({...card('codex-git','Git 검토 요청','branch','draft'),
+   actions.append(button(claude()?'Claude에 검토 요청':'Codex에 검토 요청',()=>dialogDraft({...card('codex-git','Git 검토 요청','branch','draft'),
     request:'현재 프로젝트의 '+row.commit+' 커밋 변경을 검토하고 위험과 빠진 검증을 알려주세요.'})));
    detail.append(label,actions);
   }
@@ -413,6 +456,12 @@
    rows.append(node('p','표시할 항목이 없습니다.','dev-muted'));
   $('dev-result-body').textContent=data.body??'';$('dev-result-body').hidden=!data.body;
   $('dev-result').hidden=false;$('dev-result-title').focus();
+ }
+ function quick(id){
+  if(!state?.claude||state.desktop===false)return;
+  changeTab('Claude');
+  if(id==='claude-ask')dialogDraft(card('claude-ask','클로드에게 묻기','chat','draft'));
+  else run(id);
  }
  function setupConsole(){
   setupTabs();changeTab('Codex');$('dev-search').oninput=renderCards;
@@ -542,6 +591,7 @@
   receive(data){
    if(data.kind==='developer-state')renderState(data);
    if(data.kind==='developer-result')renderResult(data);
+   if(data.kind==='developer-quick')quick(data.id);
    if(data.kind==='widget-state')renderWidgets(data);
    if(data.kind==='ai-account-state')renderAccounts(data);
    if(data.kind==='model-comparison')renderModels(data);

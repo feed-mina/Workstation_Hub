@@ -9,6 +9,24 @@ node tests/mobile-bridge.cjs
 cd android; .\gradlew assembleDebug
 ```
 
+## 0.9.2.0 · 개발자 컨트롤의 Claude 탭과 Claude 매크로 버튼
+
+- **개발자 컨트롤**의 Codex 탭 옆에 **Claude** 탭을 추가했습니다. **Claude 작업**은 Codex 작업과 같은 요청 유형·프롬프트 1·2·3을 사용하고, **이 PC의 로컬** 프로젝트에서는 로그인된 공식 Claude Code를 창 없이 실행해 요청을 보냅니다. 끝나면 답을 결과창에 표시합니다. 로컬 폴더가 없으면 요청문을 넣은 Claude 데스크톱 작성창을 열며 전송은 사용자가 합니다. GitHub Actions 실행 위치는 이 버전의 Claude 탭에서 지원하지 않습니다. [Claude Code 비대화 실행](https://code.claude.com/docs/en/headless) · [Claude 데스크톱 링크](https://support.claude.com/en/articles/14729294-open-claude-desktop-with-a-link)
+- **실행 설정**에서 모델(앱 기본·sonnet·opus·haiku·fable), 생각 깊이, 권한을 고릅니다. 기본 권한 **파일 고치기 허용**은 Claude Code의 `acceptEdits` 모드로, 프로젝트 파일을 묻지 않고 수정합니다. **읽기만**은 기본 모드이며 허락이 필요한 동작을 실행하지 않습니다. 허브는 권한 요청을 대신 승인하지 않고 권한 우회 모드를 전달하지 않습니다. 비대화 실행은 해당 프로젝트 폴더의 훅·MCP 설정을 확인 없이 함께 실행하므로 본인 프로젝트에서만 사용하세요.
+- **저장한 대화**와 **이어서 하기**는 Claude Code의 대화 번호로 터미널에서 대화를 이어 엽니다(`--resume`, `--continue`). 허브가 보낸 마지막 대화 번호는 프로젝트별로 이 PC에 저장합니다. Claude 데스크톱 앱에는 기존 Claude Code 대화를 여는 공식 링크가 없어 채팅 찾기·파일 트리 카드는 옮기지 않았습니다.
+- **매크로 패드**에 **클로드에게 묻기 · 이어서 하기 · 변경 검토 · 오늘 기록 정리**를 추가했습니다. 누르면 개발자 컨트롤의 Claude 탭에서 실행하며, 묻기·변경 검토·오늘 기록 정리는 설정과 무관하게 **읽기만**으로 실행합니다. 오늘 기록 정리는 이 PC의 오늘 작업 기록을 요청에 포함합니다. 휴대폰 허브에는 Claude 탭과 이 버튼을 표시하지 않습니다.
+
+Linux에서 C# 5 문법 검사(Mono, WebView2·UI Automation은 대체 형식 사용), 화면 검사 5종, Claude 설정·출력 해석 검사와 가짜 Claude Code 프로그램을 이용한 전송 과정을 확인했습니다. **Windows 빌드, 실제 Claude Code 실행과 터미널 이어 열기는 아직 검증하지 못했습니다.**
+
+```powershell
+node tests/claude-ui.cjs   # Playwright가 없으면 건너뜁니다
+.\tests\test-skills.ps1
+```
+
+## 0.9.1.0 · 작성창에서 GitHub Actions로 Codex 실행
+
+실행 위치가 **GitHub Actions**인 프로젝트는 작성창의 요청을 비공개 실행 저장소로 보냅니다. [GitHub Actions 연결](docs/actions/README.md)
+
 ## 0.9.0.0 · 하드웨어 수치, AI 계정, Codex 모델 비교
 
 - **PC 성능**에 GPU 사용률, GPU 전용·공유 메모리, CPU·GPU 온도를 상시 표시합니다. Windows에서 받은 GPU 수치는 가장 바쁜 엔진과 어댑터 메모리 합계입니다. 온도는 Windows 그래픽 드라이버 또는 실행 중인 LibreHardwareMonitor가 실제 센서 데이터를 제공할 때 표시합니다. [Windows 어댑터 성능 데이터](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/d3dkmthk/ns-d3dkmthk-_d3dkmt_adapter_perfdata)

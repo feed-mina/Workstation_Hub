@@ -10,7 +10,9 @@ const definitions=[
  ['work_start','업무 시작','work-cycle · AI','rocket'],['work_end','퇴근 · 잠금','PC 잠금','moon'],['volume_mute','볼륨 음소거','PC 소리','volume-x'],['vscode','VS Code','프로젝트','code-2'],
  ['terminal','터미널','Git Bash','terminal-square'],['record','녹화 시작','OBS','video'],['media','재생 / 정지','미디어','play'],['screenshot','스크린샷','화면','camera'],
  ['focus','집중 표시','허브 표시만','bell-off'],['skills','스킬','프로젝트별 등록','code-2'],['pc_lock','PC 잠금','Windows','lock'],
- ['youtube_upload','유튜브 업로드','업로드 계정 연결','upload'],['naver_blog_upload','네이버 블로그 업로드','글쓰기 계정 연결','notebook-pen']
+ ['youtube_upload','유튜브 업로드','업로드 계정 연결','upload'],['naver_blog_upload','네이버 블로그 업로드','글쓰기 계정 연결','notebook-pen'],
+ ['claude_ask','클로드에게 묻기','읽기만 · 답 받기','rocket'],['claude_continue','이어서 하기','마지막 Claude 대화','terminal-square'],
+ ['claude_review','변경 검토','Claude가 변경 읽기','code-2'],['claude_daily','오늘 기록 정리','퇴근 전 요약 초안','notebook-pen']
 ];
 const labels=new Map();let editing=false,selected=null,model=null,noticeTimer,chartHistory=[],lastLogId=0;
 function announce(text){$('notice').textContent=text;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').textContent='',6500);}
@@ -26,6 +28,7 @@ function setupKeys(){
  for(const [id,original,hint,icon] of definitions){
    labels.set(id,typeof cache[id]==='string'&&cache[id].trim()?cache[id].slice(0,24):original);
    const b=document.createElement('button');b.className='key';b.dataset.key=id;
+   if(id.startsWith('claude_'))b.hidden=true;
    const title=document.createElement('b'),sub=document.createElement('small');title.textContent=labels.get(id);sub.textContent=hint;b.append(glyph(icon),title,sub);
    b.onclick=()=>{press(b);if(editing){selected=id;$('key-name').value=labels.get(id);$('editor').showModal();$('key-name').select();}else if(id==='skills')window.projectSkills.open();else send('macro',{id,label:labels.get(id)})};
    if(id==='work_start'){
@@ -53,6 +56,7 @@ function paint(state){
    for(const b of $('keys').querySelectorAll('.key')){
      const id=b.dataset.key,active=lit.has(id);
      b.classList.toggle('on',active);
+     if(id.startsWith('claude_'))b.hidden=state.claudeButtons!==true;
      if(['work_start','work_end','volume_mute','record','focus','light_toggle','ac_toggle'].includes(id))b.setAttribute('aria-pressed',String(active));
      b.disabled=!editing&&(busy.has(id)||(id==='work_end'&&busy.has('pc_lock'))||(!state.enabled.home&&['light_toggle','ac_toggle'].includes(id)));
      b.setAttribute('aria-busy',String(busy.has(id)));

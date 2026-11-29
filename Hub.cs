@@ -38,7 +38,8 @@ namespace MinaDesk {
         readonly HashSet<string> active=new HashSet<string>();
         readonly Dictionary<string,object> studio=new Dictionary<string,object>{{"lamp",true},{"brightness",80},{"bar",true},{"kelvin",4500},{"ac",false},{"target",23},{"presence",true},{"door",false}};
         string mode="대기";bool ending;
-        string macroHandoff;
+        string macroHandoff,developerHandoff;
+        static readonly HashSet<string> ClaudeMacros=new HashSet<string>{"claude_ask","claude_continue","claude_review","claude_daily"};
         internal bool FocusEnabled {get{return active.Contains("focus");}}
         internal string HomeDashboard {get{return smart.DashboardAddress;}}
         System.Threading.Tasks.Task<CoreWebView2Environment> environment;
@@ -100,7 +101,7 @@ namespace MinaDesk {
             if(Settings.IsExtension(win.Key))win.Send(new{kind="theme",theme=Config.Theme});
             else win.Send(Snapshot());
             if(win.Key=="log")SendHistory();
-            if(win.Key=="dev")win.Send(developer.Snapshot());
+            if(win.Key=="dev"){win.Send(developer.Snapshot());DeliverDeveloper(win);}
             if(win.Key=="widgets")win.Send(developer.WidgetSnapshot());
             RefreshSampling();
             if(win.Key=="macro"){DeliverMacro(win);RefreshSkills();}
@@ -168,6 +169,27 @@ namespace MinaDesk {
             win.Send(new {kind="macro-handoff",view=macroHandoff});
             macroHandoff=null;
         }
+        // A Claude macro key opens the developer window, which owns the request dialog and the answer panel.
+        void ShowDeveloper(string handoff) {
+            developerHandoff=handoff;
+            ShowPanel("dev");
+            DeliverDeveloper(Windows["dev"]);
+        }
+        void DeliverDeveloper(DeskWindow win) {
+            if(!win.Ready || developerHandoff==null)return;
+            win.Send(new {kind="developer-quick",id=developerHandoff});
+            developerHandoff=null;
+        }
+        internal string TodayLog() {
+            if(history==null)return "(작업 기록을 읽을 수 없습니다.)";
+            var today=DateTime.Now.Date;
+            var rows=history.Snapshot().Where(row=>row.At.ToLocalTime().Date==today)
+                .Select(row=>row.At.ToLocalTime().ToString("HH:mm")+" "+row.Source+" · "+row.Detail).ToArray();
+            if(rows.Length==0)return "(오늘 허브 작업 기록이 없습니다.)";
+            var text=new System.Text.StringBuilder();
+            for(int i=rows.Length-1;i>=0 && text.Length+rows[i].Length<2800;i--)text.Insert(0,rows[i]+"\r\n");
+            return text.ToString().TrimEnd();
+        }
         internal void RefreshSampling(){
             DeskWindow win;
             commands.Sampling(!ending&&Windows.TryGetValue("macro",out win)&&win.Ready&&win.WindowState!=FormWindowState.Minimized);
@@ -190,7 +212,7 @@ namespace MinaDesk {
                 if(!ending && gpuTimer.Enabled && !requested.IsDisposed)requested.Send(new {kind="gpu-sample",status="Windows GPU 카운터를 읽을 수 없습니다."});
             }finally{gpuReading=false;}
         }
-        object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
+        object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),claudeButtons=true,skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
         void Broadcast(){
             var state=Snapshot();
             foreach(var w in Windows.Values) {
@@ -299,6 +321,10 @@ namespace MinaDesk {
                 return;
             }
             string text=null;
+            if(type=="macro"&&sender.Key=="macro"&&id!=null&&ClaudeMacros.Contains(id)){
+                AddLog("매크로","Claude 버튼 · "+DeveloperResult.Limit(StringValue(msg,"label")??id,40));
+                ShowDeveloper(id.Replace('_','-'));return;
+            }
             if(type=="macro"&&sender.Key=="macro"&&MacroActions.Contains(id)){
                 if(MacroCommands.Supported.Contains(id)) {
                     text=await commands.Execute(id,sender);
