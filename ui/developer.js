@@ -364,13 +364,13 @@
   options($('dev-branch'),[...(!data.branches.includes(data.branch)?[['',branchLabel]]:[]),...data.branches.map(name=>[name,name])],data.branches.includes(data.branch)?data.branch:'');
   $('dev-location').value=p?.location??'';$('dev-location').options[2].disabled=!p?.repository;
   $('dev-location').options[1].disabled=!p?.folder;$('dev-share').checked=p?.shared===true;
-  $('dev-layout').value=data.layout;$('dev-theme').textContent=data.theme==='neon'?'기존 녹색 테마':'네온 테마';
+  $('dev-layout').value=data.layout;
   const projectBusy=data.running||data.projectBusy||data.readOnly;
   $('dev-project').disabled=projectBusy;$('dev-location').disabled=!p||projectBusy;$('dev-share').disabled=!p?.repository||projectBusy;
   $('dev-project-settings').disabled=!p||data.running;
   $('dev-branch').disabled=data.running||!data.branches.length||data.branchBusy;
   $('dev-layout').disabled=data.running;$('dev-windows').disabled=data.running;
-  $('dev-theme').disabled=data.running;$('dev-settings').disabled=data.running||data.readOnly;
+  $('dev-settings').disabled=data.running||data.readOnly;
   $('dev-share').title=p?.conflict?'프로젝트 설정에서 공유 충돌을 해결하세요.':data.shareReady?'내 PC끼리 공통 프로젝트 설정을 공유합니다.':'GitHub 연결 화면에서 공유 저장소를 연결하세요.';
   $('dev-context-line').textContent=[p?.repository??(p?.name??'프로젝트 미선택'),
    data.account?data.account+' · GitHub 연결':'GitHub 연결 전',
@@ -479,7 +479,6 @@
   $('dev-layout').onchange=e=>choose('layout',e.target.value);$('dev-add').onclick=()=>run('open-projects');
   $('dev-project-settings').onclick=()=>run('open-project-settings');
   $('dev-windows').onclick=()=>dialogWindows();$('dev-settings').onclick=()=>dialogSettings('all');
-  $('dev-theme').onclick=()=>choose('theme',state.theme==='neon'?'green':'neon');
   $('dev-dialog-close').onclick=closeDialog;
   $('dev-dialog').addEventListener('close',()=>{if(!$('dev-dialog').open){dialogBack?.focus();dialogScope=null;}});
   $('dev-result-close').onclick=()=>{$('dev-result').hidden=true;(pendingAction?.isConnected?pendingAction:lastTabButton)?.focus();};

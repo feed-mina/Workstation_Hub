@@ -1,0 +1,25 @@
+/* 시간대 테마 (0.10): 기본 녹색은 그대로, PC 시각에 따라 금빛·푸른빛이 아주 옅게 스며든다. 값은 time-theme.js 가 정한다. */
+:root{--tt-tint:#3f8f7a;--tt-wash:0;--tt-head:0;--tt-night:0;--tt-tw:.5;--tt-ea:0deg}
+
+/* 창 바탕에 섞이는 색: 본문 내용(카드·버튼) 뒤, body 배경 위에 깔린다 */
+#tt-wash{position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--tt-tint);opacity:var(--tt-wash)}
+/* 창 머리(병아리·제목 줄)는 조금 더 물든다 */
+header{z-index:0}
+header::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--tt-tint);opacity:var(--tt-head)}
+/* 밤에만 머리 줄에 작은 별빛이 깜빡인다 */
+.tt-stars{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:calc(var(--tt-night) * (.12 + .32 * var(--tt-tw)));
+ background:radial-gradient(1.2px circle at 22% 30%,#fff 60%,transparent 72%),radial-gradient(1px circle at 34% 72%,#fff 60%,transparent 72%),
+  radial-gradient(1.4px circle at 51% 26%,#fff 60%,transparent 72%),radial-gradient(1px circle at 63% 64%,#fff 60%,transparent 72%),
+  radial-gradient(1.2px circle at 76% 38%,#fff 60%,transparent 72%),radial-gradient(1px circle at 90% 70%,#fff 60%,transparent 72%)}
+
+/* 모든 창을 같은 방향으로 아주 느리게 가로지르는 빛 한 줄기 (화면 좌표 기준이라 창 경계를 넘어 이어진다) */
+#tt-sweep{position:fixed;top:0;left:0;height:100vh;width:var(--tt-band,900px);z-index:40;pointer-events:none;opacity:.13;mix-blend-mode:screen;will-change:transform;
+ background:linear-gradient(112deg,transparent 0 32%,color-mix(in oklab,var(--tt-tint),white 35%) 50%,transparent 68% 100%)}
+/* 창 가장자리를 따라 옅은 빛이 천천히 한 바퀴 도는 테 */
+#tt-edge{position:fixed;inset:0;padding:1.5px;z-index:41;pointer-events:none;opacity:.6;
+ background:conic-gradient(from var(--tt-ea),transparent 0 72%,color-mix(in oklab,var(--tt-tint),white 55%) 86%,transparent 97%);
+ -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+/* 천천히 떠오르는 작은 빛 입자 */
+#tt-motes{position:fixed;inset:0;width:100%;height:100%;z-index:39;pointer-events:none;mix-blend-mode:screen}
+
+@media (prefers-reduced-motion:reduce){#tt-sweep,#tt-edge,#tt-motes{display:none}.tt-stars{opacity:calc(var(--tt-night) * .2)}}

@@ -26,7 +26,7 @@ namespace MinaDesk {
             try { value=new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(file)); } catch(IOException){} catch(ArgumentException){} catch(InvalidOperationException){}
             if(value==null || value.Panels==null) value=new Settings();
             if(!ValidLayout(value.Layout))value.Layout="extended";
-            if(value.Theme!="neon")value.Theme="green";
+            value.Theme="green"; // 네온 테마는 0.10에서 없앰. 예전 설정 파일의 "neon"도 녹색으로 읽는다
             foreach(string id in Hub.Keys) if(!value.Panels.ContainsKey(id)||value.Panels[id]==null)
                 value.Panels[id]=new PanelSettings{Enabled=value.Layout!="original" || !IsExtension(id)};
             return value;

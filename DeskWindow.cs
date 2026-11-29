@@ -14,13 +14,14 @@ namespace MinaDesk {
         readonly Hub hub;
         readonly Uri address;
         Rectangle? beforeSkills;
+        readonly string baseTitle;
         const string Host="workstation-hub.invalid";
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr handle,int attribute,ref int value,int size);
         internal DeskWindow(Hub context,string key,string title,Rectangle bounds){
             hub=context;Key=key;address=new Uri("https://"+Host+"/desk.html?panel="+key);
-            Text=title+" · Mini Workstation Hub";Name="WorkstationHub-"+key;Icon=hub.Chick;
+            baseTitle=title;Text=title+" · Mini Workstation Hub";Name="WorkstationHub-"+key;Icon=hub.Chick;
             StartPosition=FormStartPosition.Manual;ShowInTaskbar=true;FormBorderStyle=FormBorderStyle.Sizable;
-            MinimizeBox=true;MaximizeBox=true;ApplyTheme(hub.Config.Theme);
+            MinimizeBox=true;MaximizeBox=true;ApplyTimeTheme(DateTime.Now,null);
             MinimumSize=new Size(280,153);Bounds=bounds;
             Shown+=(s,e)=>InitializeBrowser();
             ResizeEnd+=(s,e)=>RememberBounds();
@@ -40,15 +41,17 @@ namespace MinaDesk {
         }
         protected override void OnHandleCreated(EventArgs e){
             base.OnHandleCreated(e);
-            ApplyTheme(hub.Config.Theme);
+            ApplyTimeTheme(DateTime.Now,hub.CurrentWeather);
         }
-        internal void ApplyTheme(string theme){
-            bool neon=theme=="neon";
-            BackColor=neon?Color.FromArgb(8,22,38):Color.FromArgb(15,46,38);
+        // 제목 표시줄·테두리 색과 창 제목을 PC 시각에 맞춘다. 허브가 1분마다 부른다.
+        internal void ApplyTimeTheme(DateTime now,WidgetWeatherForecast weather){
+            BackColor=Color.FromArgb(15,46,38);
             if(Browser!=null)Browser.DefaultBackgroundColor=BackColor;
+            string text=baseTitle+TimeTheme.TitleSuffix(Key,now,weather);
+            if(Text!=text)Text=text;
             if(!IsHandleCreated)return;
-            int dark=1,cap=neon?0x003b2810:0x00334418,ink=neon?0x00fff7ee:0x00daf9eb;
-            DwmSetWindowAttribute(Handle,20,ref dark,4);DwmSetWindowAttribute(Handle,35,ref cap,4);DwmSetWindowAttribute(Handle,36,ref ink,4);
+            int dark=1,cap=TimeTheme.ColorRef(TimeTheme.CaptionColor(now)),ink=TimeTheme.ColorRef(TimeTheme.TextColor),border=TimeTheme.ColorRef(TimeTheme.BorderColor(now));
+            DwmSetWindowAttribute(Handle,20,ref dark,4);DwmSetWindowAttribute(Handle,35,ref cap,4);DwmSetWindowAttribute(Handle,36,ref ink,4);DwmSetWindowAttribute(Handle,34,ref border,4);
         }
         async void InitializeBrowser(){
             var view=new WebView2{Dock=DockStyle.Fill,DefaultBackgroundColor=BackColor};Browser=view;

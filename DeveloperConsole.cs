@@ -129,6 +129,7 @@ namespace MinaDesk {
             };
         }
         internal object WidgetSnapshot() {return weather.Snapshot();}
+        internal WidgetWeatherForecast CurrentWeather{get{return weather.Current;}}
         internal object UsageSnapshot() {return usage.Snapshot();}
         internal Task RefreshUsage() {return usage.Refresh(false);}
         internal object CalendarSnapshot() {return calendar.Snapshot();}
@@ -288,7 +289,6 @@ namespace MinaDesk {
                         throw new ArgumentException("지원하는 Claude 모델, 생각 깊이와 권한을 선택하세요.");
                     prefs.Change(v=>{v.ClaudeModel=input;v.ClaudeEffort=effort;v.ClaudePermission=permission;});return;
                 case "layout": hub.ChangeLayout(input);return;
-                case "theme": hub.ChangeTheme(input);return;
                 case "restore": hub.Restore(true);return;
                 case "panel":
                     if(input!=null && Hub.Keys.Contains(input))hub.Enable(input,!hub.Config.Panels[input].Enabled);return;
