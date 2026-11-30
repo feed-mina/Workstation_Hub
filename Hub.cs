@@ -327,7 +327,7 @@ namespace MinaDesk {
             if(type=="history-settings"&&sender.Key=="log"){ConfigureHistory(sender);return;}
             if(type=="macro-settings"&&sender.Key=="macro"){commands.Configure(sender);return;}
             if(type=="account-settings"&&sender.Key=="macro"){commands.ConfigureAccounts(sender);return;}
-            if(type=="smart-settings"&&sender.Key=="home"){smart.Configure(sender);return;}
+            if(type=="smart-settings"&&sender.Key=="home"){smart.Configure(sender,StringValue(msg,"roomId"));return;}
             if(type=="smart"&&sender.Key=="home") {
                 string result;
                 try { result=await smart.Execute(sender,StringValue(msg,"action"),StringValue(msg,"roomId"),StringValue(msg,"itemId")); }
