@@ -28,7 +28,7 @@ namespace MinaDesk {
         readonly YouTubeArchive youtube;
         bool reading, authorizing;
 
-        internal SmartSettingsDialog(Form owner,SmartSettings settings,YouTubeArchive uploader,string palette,HomeAssistantClient current) {
+        internal SmartSettingsDialog(Form owner,SmartSettings settings,YouTubeArchive uploader,string palette,HomeAssistantClient current,string roomId) {
             original=settings;
             draft=LocalData.Decode<SmartSettings>(LocalData.Encode(settings));
             if(draft.Rooms==null || draft.Rooms.Count==0)draft.Rooms=new SmartSettings().Rooms;
@@ -68,7 +68,7 @@ namespace MinaDesk {
             SmartSetupTheme.Add(homeCard,homeButtons);SmartSetupTheme.Add(homeCard,connection);
             SmartSetupTheme.Add(homeCard,theme.Text("Home Assistant의 프로필 → 보안에서 만든 토큰을 여기에 입력하세요. Windows 사용자 암호화로 이 PC에 보관합니다."));
             SmartSetupTheme.Add(home,homeCard);
-            roomSettings=new SmartRoomSettings(theme,this,draft,rooms,ReadInventory);
+            roomSettings=new SmartRoomSettings(theme,this,draft,rooms,ReadInventory,roomId);
 
             SmartSetupTheme.Add(files,theme.Text("영상 보관",true));
             SmartSetupTheme.Add(files,theme.Text("휴대폰에서 받은 영상과 PC에 보관할 영상을 관리하세요."));
