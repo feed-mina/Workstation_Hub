@@ -2,9 +2,9 @@ name: Android build
 on:
   push:
     branches: [mobile]
-    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
+    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tests/android-test-failures.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
+    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tests/android-test-failures.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,6 +18,7 @@ jobs:
         run: |
           node tests/mobile-bridge.cjs
           node tests/mobile-behavior.cjs
+          node tests/mobile-time-theme.cjs
           node tests/macro-ui.cjs
           node tests/hardware-ai-ui.cjs
           node tests/smart-ui.cjs
@@ -120,8 +121,10 @@ jobs:
           profile: pixel_7
           ram-size: 2048M
           disable-animations: true
+          # 실패하면 시험 단언 메시지와 기기 로그를 작업 로그에 바로 남깁니다(산출물을 받지 않아도 원인을 볼 수 있게).
           script: |
-            ./android/gradlew -p android --no-daemon connectedDebugAndroidTest
+            adb logcat -c; nohup sh -c 'adb logcat -v threadtime > "$RUNNER_TEMP/device-logcat.txt" 2>&1' > /dev/null 2>&1 &
+            ./android/gradlew -p android --no-daemon connectedDebugAndroidTest || { node tests/android-test-failures.cjs android/app/build/outputs/androidTest-results "$RUNNER_TEMP/device-logcat.txt"; exit 1; }
             mkdir -p android/app/build/emulator-screenshots
             adb pull /sdcard/Pictures/WorkstationHubSmoke/. android/app/build/emulator-screenshots/
       - name: Upload device checks and captures
@@ -133,4 +136,5 @@ jobs:
             android/app/build/reports/androidTests
             android/app/build/outputs/androidTest-results
             android/app/build/emulator-screenshots
+            ${{ runner.temp }}/device-logcat.txt
           if-no-files-found: warn
