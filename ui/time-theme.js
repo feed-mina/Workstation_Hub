@@ -123,5 +123,24 @@
     if (typeof reduced.addEventListener === 'function') reduced.addEventListener('change', schedule);
   }
   if (document.body) start(); else document.addEventListener('DOMContentLoaded', start, { once: true });
-  window.timeTheme = { tintAt, nightness, still };
+  function setContextIcon(id, icon, label) {
+    const node = document.getElementById(id);
+    const visible = Boolean(icon && label);
+    node.toggleAttribute('hidden', !visible);
+    if (!visible) return;
+    node.setAttribute('aria-label', label);
+    node.querySelector('title').textContent = label;
+    node.querySelector('use').setAttribute('href', 'time-theme-icons.svg#' + icon);
+  }
+
+  function renderContext({ periodIcon, period, weatherIcon, weather, temperature }) {
+    setContextIcon('time-context-period', periodIcon, period);
+    setContextIcon('time-context-weather', weatherIcon, weather);
+    const value = document.getElementById('time-context-temperature');
+    value.textContent = temperature || '';
+    value.hidden = !temperature;
+    document.getElementById('time-context').hidden = false;
+  }
+
+  window.timeTheme = { tintAt, nightness, still, renderContext };
 })();

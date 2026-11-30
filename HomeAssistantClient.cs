@@ -21,6 +21,16 @@ namespace MinaDesk {
             object value;
             return Attributes!=null && Attributes.TryGetValue(key,out value)?value:null;
         }
+        internal bool IsMusicAssistantSpeaker {
+            get { return Attribute("mass_player_type") is string && !Equals(Attribute("device_class"),"tv"); }
+        }
+        internal bool IsVolumeMuted { get { return Equals(Attribute("is_volume_muted"),true); } }
+        internal int? VolumePercent {
+            get {
+                var volume=Number("volume_level");
+                return volume>=0 && volume<=1?(int?)Math.Round(volume.Value*100,MidpointRounding.AwayFromZero):null;
+            }
+        }
         internal string MediaTitle { get { return Attribute("media_title") as string; } }
         internal string MediaRevision { get { return String.Join("\n",State,Updated,Attribute("media_content_id"),MediaTitle); } }
         internal bool HasOption(string key,string option) {
@@ -100,11 +110,32 @@ namespace MinaDesk {
             var entity=Find(id);
             return entity==null?null:new { id=entity.Id,name=entity.Name,state=entity.State,available=UpdatedUtc.HasValue&&entity.Available };
         }
-        internal bool CanPlayMusic(string id) { return Can(id,512) && Services.Contains("music_assistant.play_media"); }
-        internal bool CanStopMusic(string id) { return Can(id,4096) && Services.Contains("media_player.media_stop"); }
+        bool SpeakerSupports(string id,int feature,string service) {
+            return Regex.IsMatch(id??"",@"\Amedia_player\.[a-z0-9_]+\z") && Can(id,feature) && Services.Contains(service);
+        }
+        internal bool CanStopMusic(string id) { return SpeakerSupports(id,4096,"media_player.media_stop"); }
+        internal string MusicPlaybackIssue(string id) {
+            if(String.IsNullOrEmpty(id))return "이 방에서 사용할 구글 스피커를 선택하세요.";
+            var entity=Find(id);
+            if(!IsReady(entity))return "선택한 스피커의 Home Assistant 연결을 확인하세요.";
+            if(!Services.Contains("music_assistant.play_media"))return "Home Assistant에 Music Assistant를 연결하세요.";
+            if(!entity.IsMusicAssistantSpeaker)return "방과 기기에서 Music Assistant 표시가 있는 스피커를 선택하세요.";
+            if(!SpeakerSupports(id,512,"music_assistant.play_media") || !CanStopMusic(id))
+                return "이 스피커의 재생과 정지 기능을 Music Assistant에서 확인하세요.";
+            return null;
+        }
+        internal object SpeakerView(string id) {
+            if(String.IsNullOrEmpty(id))return null;
+            var entity=Find(id);
+            bool available=IsReady(entity);
+            return new { id,name=entity==null?id:entity.Name,state=available?entity.State:null,available,
+                volume=available?entity.VolumePercent:null,muted=available&&entity.IsVolumeMuted,
+                canSetVolume=SpeakerSupports(id,4,"media_player.volume_set"),
+                canUnmute=available&&entity.IsVolumeMuted&&SpeakerSupports(id,8,"media_player.volume_mute") };
+        }
         internal Task<object> PlayMusic(SmartSettings settings,string entity,string address,string type,CancellationToken token) {
-            if(!CanPlayMusic(entity) || !Regex.IsMatch(entity??"", @"\Amedia_player\.[a-z0-9_]+\z"))
-                throw new InvalidOperationException("Music Assistant에 연결된 스피커를 확인하세요.");
+            string issue=MusicPlaybackIssue(entity);
+            if(issue!=null)throw new InvalidOperationException(issue);
             return Request(settings,"services/music_assistant/play_media",new {
                 entity_id=entity,media_id=address,media_type=type,enqueue="replace"
             },token);
@@ -185,7 +216,22 @@ namespace MinaDesk {
                     string playlist=action=="classic"?room.Classic:room.Pop;
                     if(String.IsNullOrWhiteSpace(playlist))throw new InvalidOperationException("재생목록을 설정에서 연결하세요.");
                     data["media_id"]=playlist;data["media_type"]="playlist";data["enqueue"]="replace";break;
-                case "music-stop": service="media_player.media_stop";entity=room.Speaker;if(!Can(entity,4096))throw new InvalidOperationException("이 장치의 정지 지원과 연결을 확인하세요.");break;
+                case "music-stop": service="media_player.media_stop";entity=room.Speaker;if(!CanStopMusic(entity))throw new InvalidOperationException("이 장치의 정지 지원과 연결을 확인하세요.");break;
+                case "speaker-volume":
+                    entity=room.Speaker;service="media_player.volume_set";
+                    int volume;
+                    if(!Int32.TryParse(value,System.Globalization.NumberStyles.None,System.Globalization.CultureInfo.InvariantCulture,out volume) || volume>100)
+                        throw new ArgumentException("볼륨은 0~100%에서 선택하세요.");
+                    if(!SpeakerSupports(entity,4,service))
+                        throw new InvalidOperationException("볼륨 조절을 지원하는 스피커의 연결을 확인하세요.");
+                    data["volume_level"]=volume/100.0;
+                    break;
+                case "speaker-unmute":
+                    entity=room.Speaker;service="media_player.volume_mute";
+                    if(!SpeakerSupports(entity,8,service))
+                        throw new InvalidOperationException("음소거 해제를 지원하는 스피커의 연결을 확인하세요.");
+                    data["is_volume_muted"]=false;
+                    break;
                 case "lamp-on": case "lamp-off": case "lamp-brightness":
                     entity=room.Lamp;
                     var lamp=Find(entity);

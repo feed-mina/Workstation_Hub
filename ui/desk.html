@@ -1,5 +1,19 @@
 <!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Mini Workstation Hub</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="skills.css"><link rel="stylesheet" href="developer.css"><link rel="stylesheet" href="time-theme.css"></head><body>
-<header><img src="chick.webp" alt=""><div><small>MINA DESK</small><h1 id="title">작업실</h1></div><span id="badge" class="badge">준비 중</span></header>
+<header>
+ <img src="chick.webp" alt="">
+ <div>
+  <div class="desk-header-meta">
+   <small>MINA DESK</small>
+   <span id="time-context" class="time-context" hidden>
+    <svg id="time-context-period" viewBox="0 0 24 24" role="img"><title></title><use></use></svg>
+    <svg id="time-context-weather" viewBox="0 0 24 24" role="img" hidden><title></title><use></use></svg>
+    <span id="time-context-temperature" hidden></span>
+   </span>
+  </div>
+  <h1 id="title">작업실</h1>
+ </div>
+ <span id="badge" class="badge">준비 중</span>
+</header>
 <main>
 <section id="macro" hidden>
  <div class="row section-label"><span>매크로 키패드</span><div><button id="developer-show">개발자 컨트롤</button> <button id="account-settings">계정 연결</button> <button id="macro-settings">설정</button> <button id="edit">이름 편집</button></div></div>

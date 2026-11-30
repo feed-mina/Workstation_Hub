@@ -5,6 +5,11 @@
 #tt-wash{position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--tt-tint);opacity:var(--tt-wash)}
 /* 창 머리(병아리·제목 줄)는 조금 더 물든다 */
 header{z-index:0}
+.desk-header-meta,.time-context{display:flex;align-items:center;gap:6px}
+.desk-header-meta{flex-wrap:wrap}
+.time-context{color:var(--muted);font-size:10px;line-height:1;white-space:nowrap}
+.time-context svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#time-context-period{color:var(--sun)}
 header::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--tt-tint);opacity:var(--tt-head)}
 /* 밤에만 머리 줄에 작은 별빛이 깜빡인다 */
 .tt-stars{position:absolute;inset:0;z-index:-1;pointer-events:none;opacity:calc(var(--tt-night) * (.12 + .32 * var(--tt-tw)));

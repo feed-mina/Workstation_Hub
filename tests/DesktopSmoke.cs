@@ -66,7 +66,8 @@ class DesktopSmoke {
         await Dom("dev","document.getElementById('dev-context-line').textContent.includes('GPT-6.2 Sol')","model preference saved");
         await Dom("dev","!document.getElementById('dev-theme')&&!!document.getElementById('tt-wash')","no theme button; time theme layer present");
         await Dom("widgets","!!document.getElementById('tt-wash')&&getComputedStyle(document.documentElement).getPropertyValue('--tt-tint').trim().length>0","time theme reaches independent windows");
-        Check(hub.Windows["macro"].Text.EndsWith(" · Mini Workstation Hub")&&!hub.Windows["pc"].Text.Contains("Mini Workstation Hub")&&hub.Windows["pc"].Text.StartsWith("PC 성능  "),"only the macro pad keeps the hub name; other titles show time-of-day emoji");
+        Check(hub.Windows["macro"].Text.EndsWith(" · Mini Workstation Hub")&&hub.Windows["pc"].Text=="PC 성능","the macro pad keeps the hub name and the PC window has a plain native title");
+        await Dom("pc","!document.getElementById('time-context').hidden&&document.querySelector('#time-context-period use').getAttribute('href').startsWith('time-theme-icons.svg#')&&!!document.getElementById('time-context-period').getAttribute('aria-label')","the time-of-day indicator uses a labeled SVG");
         foreach(string layout in new[]{"original","focus","extended"}) {
             hub.ChangeLayout(layout);
             await Wait(()=>hub.Windows.Count==(layout=="original"?4:6)&&hub.Windows.Values.All(form=>form.Ready),layout+" independent windows");

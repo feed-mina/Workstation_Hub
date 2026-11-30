@@ -98,6 +98,7 @@ namespace MinaDesk {
         internal void Remember(string key,Rectangle bounds) {if(ending)return;Config.Panels[key].Remember(bounds);save.Stop();save.Start();}
         void Save(){try{Config.Save(file);}catch(IOException){Tray.Text="Mini Workstation Hub · 창 설정 저장 실패";}catch(UnauthorizedAccessException){Tray.Text="Mini Workstation Hub · 창 설정 저장 권한 확인";}}
         internal void Ready(DeskWindow win) {
+            win.ApplyTimeTheme(DateTime.Now,CurrentWeather);
             if(!Settings.IsExtension(win.Key))win.Send(Snapshot());
             if(win.Key=="log")SendHistory();
             if(win.Key=="dev"){win.Send(developer.Snapshot());DeliverDeveloper(win);}
@@ -327,7 +328,7 @@ namespace MinaDesk {
             if(type=="history-settings"&&sender.Key=="log"){ConfigureHistory(sender);return;}
             if(type=="macro-settings"&&sender.Key=="macro"){commands.Configure(sender);return;}
             if(type=="account-settings"&&sender.Key=="macro"){commands.ConfigureAccounts(sender);return;}
-            if(type=="smart-settings"&&sender.Key=="home"){smart.Configure(sender);return;}
+            if(type=="smart-settings"&&sender.Key=="home"){smart.Configure(sender,StringValue(msg,"roomId"));return;}
             if(type=="smart"&&sender.Key=="home") {
                 string result;
                 try { result=await smart.Execute(sender,StringValue(msg,"action"),StringValue(msg,"roomId"),StringValue(msg,"itemId")); }

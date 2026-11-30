@@ -14,12 +14,11 @@ namespace MinaDesk {
         readonly Hub hub;
         readonly Uri address;
         Rectangle? beforeSkills;
-        readonly string baseTitle;
         const string Host="workstation-hub.invalid";
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr handle,int attribute,ref int value,int size);
         internal DeskWindow(Hub context,string key,string title,Rectangle bounds){
             hub=context;Key=key;address=new Uri("https://"+Host+"/desk.html?panel="+key);
-            baseTitle=title;Text=title+" · Mini Workstation Hub";Name="WorkstationHub-"+key;Icon=hub.Chick;
+            Text=key=="macro"?title+" · Mini Workstation Hub":title;Name="WorkstationHub-"+key;Icon=hub.Chick;
             StartPosition=FormStartPosition.Manual;ShowInTaskbar=true;FormBorderStyle=FormBorderStyle.Sizable;
             MinimizeBox=true;MaximizeBox=true;ApplyTimeTheme(DateTime.Now,null);
             MinimumSize=new Size(280,153);Bounds=bounds;
@@ -43,12 +42,11 @@ namespace MinaDesk {
             base.OnHandleCreated(e);
             ApplyTimeTheme(DateTime.Now,hub.CurrentWeather);
         }
-        // 제목 표시줄·테두리 색과 창 제목을 PC 시각에 맞춘다. 허브가 1분마다 부른다.
+        // 제목 표시줄 색과 헤더의 시간대·날씨 표시를 PC 시각에 맞춘다.
         internal void ApplyTimeTheme(DateTime now,WidgetWeatherForecast weather){
             BackColor=Color.FromArgb(15,46,38);
             if(Browser!=null)Browser.DefaultBackgroundColor=BackColor;
-            string text=baseTitle+TimeTheme.TitleSuffix(Key,now,weather);
-            if(Text!=text)Text=text;
+            if(Key!="macro"&&Ready)Send(TimeTheme.HeaderContext(now,weather));
             if(!IsHandleCreated)return;
             int dark=1,cap=TimeTheme.ColorRef(TimeTheme.CaptionColor(now)),ink=TimeTheme.ColorRef(TimeTheme.TextColor),border=TimeTheme.ColorRef(TimeTheme.BorderColor(now));
             DwmSetWindowAttribute(Handle,20,ref dark,4);DwmSetWindowAttribute(Handle,35,ref cap,4);DwmSetWindowAttribute(Handle,36,ref ink,4);DwmSetWindowAttribute(Handle,34,ref border,4);
