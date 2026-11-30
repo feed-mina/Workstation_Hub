@@ -16,7 +16,7 @@ namespace MinaDesk {
         }
 
         internal static readonly RoomDeviceField Vacuum=new RoomDeviceField("청소기","vacuum","청소 시작, 일시정지, 충전기로 복귀",r=>r.Vacuum,(r,v)=>r.Vacuum=v);
-        internal static readonly RoomDeviceField Speaker=new RoomDeviceField("구글 스피커","media_player","Music Assistant에서 사용할 스피커",r=>r.Speaker,(r,v)=>r.Speaker=v);
+        internal static readonly RoomDeviceField Speaker=new RoomDeviceField("구글 스피커","media_player","소리만 듣기는 Music Assistant 표시가 있는 스피커를 선택하세요.",r=>r.Speaker,(r,v)=>r.Speaker=v);
         internal static readonly RoomDeviceField Window=new RoomDeviceField("창문 센서","binary_sensor","창문 열림과 닫힘 상태 보기",r=>r.Window,(r,v)=>r.Window=v);
         internal static readonly RoomDeviceField Dryer=new RoomDeviceField("건조기 센서","sensor","건조기 작동 상태 보기",r=>r.Dryer,(r,v)=>r.Dryer=v);
         internal static readonly RoomDeviceField Script=new RoomDeviceField("방별 청소 동작","script","Home Assistant에서 먼저 시험한 방 청소 동작",r=>r.CleanScript,(r,v)=>r.CleanScript=v);
@@ -32,7 +32,8 @@ namespace MinaDesk {
             return inventory.Where(device=>AcceptsId(device.Id) && (includeUnavailable || device.Available) &&
                 (device.Id==current || IsRelevant(device)) &&
                 (String.IsNullOrEmpty(query) || Contains(device.Name,query) || Contains(device.Id,query)))
-                .OrderBy(device=>device.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(device=>device.Id,StringComparer.Ordinal);
+                .OrderByDescending(device=>this==Speaker && device.IsMusicAssistantSpeaker)
+                .ThenBy(device=>device.Name,StringComparer.CurrentCultureIgnoreCase).ThenBy(device=>device.Id,StringComparer.Ordinal);
         }
 
         bool IsRelevant(HaEntity device) {
@@ -63,7 +64,7 @@ namespace MinaDesk {
         RoomBinding selected;
         Button selectedRoomButton;
 
-        internal SmartRoomSettings(SmartSetupTheme theme,Form owner,SmartSettings draft,TableLayoutPanel page,Func<Task> refresh) {
+        internal SmartRoomSettings(SmartSetupTheme theme,Form owner,SmartSettings draft,TableLayoutPanel page,Func<Task> refresh,string roomId) {
             this.theme=theme;this.draft=draft;this.owner=owner;
             SmartSetupTheme.Add(page,theme.Text("방과 기기",true));
             SmartSetupTheme.Add(page,theme.Text("방을 고르고 기기 이름을 선택하세요."));
@@ -116,7 +117,7 @@ namespace MinaDesk {
             SmartSetupTheme.Add(media,theme.Text("유튜브 영상·재생목록 주소는 스마트홈의 구글 스피커 연결 카드에서 관리합니다."));
             SmartSetupTheme.Add(media,DeviceCard(RoomDeviceField.Camera));
             AddOptions(page,"구글 스피커 재생목록과 CCTV 설정",media);
-            SelectRoom(draft.Rooms[0]);
+            SelectRoom(draft.Rooms.Find(room=>room.Id==roomId)??draft.Rooms[0]);
         }
 
         static string RoomName(RoomBinding room) { return String.IsNullOrWhiteSpace(room.Name)?"이름 없는 방":room.Name; }
@@ -148,7 +149,13 @@ namespace MinaDesk {
             pick.AccessibleName=field.Title+" 선택";
             pick.Click+=(s,e)=> {
                 using(var picker=new RoomDevicePicker(theme,owner,RoomName(selected),field,inventory,inventoryReady,field.Read(selected))) {
-                    if(picker.ShowDialog(owner)==DialogResult.OK) { field.Write(selected,picker.Value);UpdateDevices(); }
+                    if(picker.ShowDialog(owner)!=DialogResult.OK)return;
+                    if(picker.ApplyToAllRooms) {
+                        foreach(var room in draft.Rooms)field.Write(room,picker.Value);
+                    } else {
+                        field.Write(selected,picker.Value);
+                    }
+                    UpdateDevices();
                 }
             };
             SmartSetupTheme.Add(card,pick);
@@ -207,13 +214,18 @@ namespace MinaDesk {
         sealed class Choice {
             internal readonly HaEntity Device;
             internal Choice(HaEntity device){Device=device;}
-            public override string ToString(){return Device.Name+"   ·   "+Device.Id+(Device.Available?"":"   ·   연결 불가");}
+            public override string ToString(){
+                return Device.Name+"   ·   "+Device.Id+(Device.IsMusicAssistantSpeaker?"   ·   Music Assistant":"")+
+                    (Device.Available?"":"   ·   연결 불가");
+            }
         }
         internal string Value { get; private set; }
+        internal bool ApplyToAllRooms { get; private set; }
 
         internal RoomDevicePicker(SmartSetupTheme theme,Form owner,string room,RoomDeviceField field,IEnumerable<HaEntity> inventory,bool ready,string current) {
             theme.StyleForm(this,owner);
-            Text=field.Title+" 선택";ClientSize=new Size(610,440);MinimumSize=new Size(530,400);
+            bool isSpeaker=field==RoomDeviceField.Speaker;
+            Text=field.Title+" 선택";ClientSize=new Size(610,isSpeaker?475:440);MinimumSize=new Size(530,400);
             StartPosition=FormStartPosition.CenterParent;ShowInTaskbar=false;MinimizeBox=false;
             var scroller=new Panel { Dock=DockStyle.Fill, AutoScroll=true, Padding=new Padding(17) };
             var stack=SmartSetupTheme.Stack();scroller.Controls.Add(stack);Controls.Add(scroller);
@@ -225,6 +237,11 @@ namespace MinaDesk {
             var state=theme.Text("");SmartSetupTheme.Add(stack,choices);SmartSetupTheme.Add(stack,state);
             var manual=theme.Check("기기 ID 직접 입력");SmartSetupTheme.Add(stack,manual);
             var id=theme.Input("기기 ID",current);id.Visible=false;SmartSetupTheme.Add(stack,id);
+            CheckBox allRooms=null;
+            if(isSpeaker) {
+                allRooms=theme.Check("이 스피커를 모든 방에 연결");
+                SmartSetupTheme.Add(stack,allRooms);
+            }
             var buttons=SmartSetupTheme.Row();
             var accept=theme.Button("이 기기 선택",true);
             var clear=theme.Button("현재 기기 해제");clear.Visible=!String.IsNullOrEmpty(current);
@@ -250,6 +267,7 @@ namespace MinaDesk {
             accept.Click+=(s,e)=> {
                 if(!accept.Enabled)return;
                 Value=manual.Checked?id.Text.Trim():((Choice)choices.SelectedItem).Device.Id;
+                ApplyToAllRooms=allRooms!=null && allRooms.Checked;
                 DialogResult=DialogResult.OK;
             };
             choices.DoubleClick+=(s,e)=> { if(accept.Enabled&&!manual.Checked)accept.PerformClick(); };
