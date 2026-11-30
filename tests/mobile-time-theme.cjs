@@ -9,7 +9,7 @@ const source = fs.readFileSync(path.join(__dirname, '../ui/time-theme.js'), 'utf
 const css = fs.readFileSync(path.join(__dirname, '../ui/time-theme.css'), 'utf8');
 
 function run({ android = false, reduce = false } = {}) {
- const created = [], frames = [], timers = [], vars = {}, mediaListeners = [];
+ const created = [], frames = [], timers = [], vars = {}, mediaListeners = [], headerChildren = [];
  const classes = new Set(android ? ['android'] : []);
  const element = tag => ({ tag, id: '', className: '', style: {}, setAttribute() {}, prepend() {},
   getContext: () => ({ setTransform() {}, clearRect() {}, beginPath() {}, arc() {}, fill() {}, set fillStyle(v) {} }) });
@@ -26,21 +26,22 @@ function run({ android = false, reduce = false } = {}) {
    documentElement: { classList: { contains: c => classes.has(c) }, style: { setProperty: (k, v) => { vars[k] = v; } } },
    body: { prepend: el => created.push(el) },
    createElement: tag => element(tag),
-   querySelector: s => s === 'body > header' ? element('header') : null,
+   querySelector: s => s === 'body > header' ? Object.assign(element('header'), { prepend: el => headerChildren.push(el) }) : null,
    addEventListener() {}
   }
  };
  context.window = context;
  vm.createContext(context);
  vm.runInContext(source, context);
- return { context, created, frames, timers, vars, media, mediaListeners };
+ return { context, created, frames, timers, vars, media, mediaListeners, headerChildren };
 }
 
 // 1. Android: 루프·캔버스 없이 색만, 30초 이상 간격
 {
  const t = run({ android: true });
  assert.equal(t.frames.length, 0, 'Android 에서는 requestAnimationFrame 을 요청하지 않습니다');
- assert.deepEqual(t.created.map(e => e.id), ['tt-wash'], 'Android 에서는 빛 줄기·테두리·입자 층을 만들지 않습니다');
+ assert.deepEqual(t.created.map(e => e.id), [], 'Android 에서는 고정 색 층·빛 줄기·테두리·입자 층을 만들지 않습니다');
+ assert.equal(t.headerChildren.length, 0, 'Android 에서는 별빛 층도 만들지 않습니다');
  assert.ok(t.timers.length === 1 && t.timers[0].ms >= 30000, '색은 긴 간격 타이머 하나로만 맞춥니다');
  assert.match(t.vars['--tt-tint'], /^rgb\(\d+ \d+ \d+\)$/, '시각에 맞는 색은 그대로 적용합니다');
  assert.ok(Number(t.vars['--tt-wash']) > 0);
@@ -70,10 +71,11 @@ function run({ android = false, reduce = false } = {}) {
  assert.equal(t.frames.length, 1);
  t.frames[0](1000);
  assert.deepEqual(t.created.map(e => e.id).sort(), ['tt-edge', 'tt-motes', 'tt-sweep', 'tt-wash']);
+ assert.equal(t.headerChildren.length, 1, '데스크톱은 별빛 층을 유지합니다');
  assert.ok(t.vars['--tt-band'] && t.vars['--tt-ea'], '빛 줄기와 테두리 변수를 씁니다');
  assert.equal(t.frames.length, 2, '루프는 계속 다음 프레임을 요청합니다');
 }
 
 // 4. CSS 에도 같은 규칙 (스크립트보다 먼저 그려지는 경우 대비)
-assert.ok(css.includes('html.android :is(#tt-sweep,#tt-edge,#tt-motes){display:none}'));
-console.log('PASS · time theme still mode: Android and reduced motion use one slow timer, no animation loop or motion layers; desktop motion unchanged');
+assert.ok(css.includes('html.android :is(#tt-wash,#tt-sweep,#tt-edge,#tt-motes,.tt-stars){display:none}'));
+console.log('PASS · time theme still mode: Android tints the header only (no fixed, motion or star layers) on one slow timer; reduced motion is still; desktop motion unchanged');

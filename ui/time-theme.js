@@ -6,6 +6,7 @@
 //   모든 창이 같은 시계(Date.now)와 화면 좌표를 써서 여섯 창이 하나의 장면처럼 이어진다.
 // - 정지 모드: 동작 줄이기 설정이거나 Android 앱(hub-bridge.js 가 html.android 를 붙임)이면 색만 30초마다 맞추고
 //   빛 줄기·테두리·입자·숨쉬기·별 깜빡임은 만들지 않는다. 휴대폰 배터리와 소프트웨어 렌더링 에뮬레이터 부하 때문이다.
+// - Android 는 여기에 더해 화면 전체 고정 층(tt-wash)과 별빛 층도 만들지 않고 머리 줄 색만 바꾼다.
 (function () {
   const ANCHORS = [
     [5, '#c98aa0', 18], [7, '#ffcf7a', 24], [9, '#ffe9b0', 21], [11, '#dff5c8', 18], [13, '#fff1b0', 20], [15, '#ffd3a0', 21],
@@ -37,6 +38,9 @@
   function layer(tag, id) { const el = document.createElement(tag); el.id = id; el.setAttribute('aria-hidden', 'true'); document.body.prepend(el); return el; }
   let wash, sweep, edge, motes, ctx, stars;
   function build() {
+    // Android 앱에는 화면 전체를 덮는 고정 층과 별빛 층을 두지 않는다. API 36 에뮬레이터가 이 층을 그리다 멈췄다.
+    // 색은 머리 줄(header::before)에만 스며든다.
+    if (android()) return;
     wash = layer('div', 'tt-wash');
     const header = document.querySelector('body > header');
     if (header) { stars = document.createElement('i'); stars.className = 'tt-stars'; stars.setAttribute('aria-hidden', 'true'); header.prepend(stars); }

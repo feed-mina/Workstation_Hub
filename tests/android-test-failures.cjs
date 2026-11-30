@@ -14,13 +14,15 @@ console.log('::group::Android instrumentation failures');
 let failures = 0;
 for (const file of walk(resultsDir).filter(f => f.endsWith('.xml'))) {
  const xml = fs.readFileSync(file, 'utf8');
- for (const m of xml.matchAll(/<testcase\b[^>]*?\sname="([^"]+)"[^>]*>([\s\S]*?)<\/testcase>/g)) {
+ // 통과한 시험은 <testcase .../> 로 닫히므로 먼저 지워야 다음 실패가 앞 시험 이름으로 묶이지 않습니다.
+ const cases = xml.replace(/<testcase\b[^>]*\/>/g, '');
+ for (const m of cases.matchAll(/<testcase\b[^>]*?\sname="([^"]+)"[^>]*>([\s\S]*?)<\/testcase>/g)) {
   const failure = m[2].match(/<(failure|error)\b([^>]*)>([\s\S]*?)<\/\1>/);
   if (!failure) continue;
   failures++;
   failure[2] = (failure[2].match(/\smessage="([^"]*)"/) || [])[1];
   const body = decode(failure[3]).split('\n').filter(l => !/^\s+at (org\.junit|androidx\.test|java\.lang\.reflect|android\.app\.Instrumentation|jdk\.)/.test(l)).slice(0, 25).join('\n');
-  console.log(`--- ${m[1]} (${path.basename(file)})\n${decode(failure[2] || '')}\n${body}`);
+  console.log(`--- ${m[1]} (${path.basename(file)})\n${decode(failure[2] || '')}\n${body.trim() || '(메시지 없음: 시험 도중 기기 또는 계측 프로세스가 끊긴 경우입니다. 아래 기기 로그의 마지막 시각을 확인하세요.)'}`);
   console.log(`::error title=${m[1]}::${decode(failure[2] || body.split('\n')[0]).slice(0, 300).replace(/\n/g, ' ')}`);
  }
 }
