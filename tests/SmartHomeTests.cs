@@ -62,11 +62,11 @@ class SmartHomeTests {
             Check(request.Headers.Authorization.Scheme=="Bearer","HA bearer header");
             if(offline)return Json("{}",503);
             if(request.Method==HttpMethod.Post) { calls++;posted=await request.Content.ReadAsStringAsync();path=request.RequestUri.AbsolutePath;return Json("[]"); }
-            if(request.RequestUri.AbsolutePath.EndsWith("states"))return Json("[{\"entity_id\":\"vacuum.robot\",\"state\":\"docked\",\"attributes\":{\"supported_features\":8212}},{\"entity_id\":\"script.bedroom\",\"state\":\"off\",\"attributes\":{}},{\"entity_id\":\"media_player.nest\",\"state\":\"idle\",\"attributes\":{\"supported_features\":4608}},{\"entity_id\":\"binary_sensor.window\",\"state\":\"unknown\",\"attributes\":{}},"+
+            if(request.RequestUri.AbsolutePath.EndsWith("states"))return Json("[{\"entity_id\":\"vacuum.robot\",\"state\":\"docked\",\"attributes\":{\"supported_features\":8212}},{\"entity_id\":\"script.bedroom\",\"state\":\"off\",\"attributes\":{}},{\"entity_id\":\"media_player.nest\",\"state\":\"idle\",\"attributes\":{\"supported_features\":4620,\"mass_player_type\":\"player\",\"volume_level\":0.45,\"is_volume_muted\":true}},{\"entity_id\":\"media_player.nest_cast\",\"state\":\"idle\",\"attributes\":{\"supported_features\":4620}},{\"entity_id\":\"binary_sensor.window\",\"state\":\"unknown\",\"attributes\":{}},"+
                 "{\"entity_id\":\"light.desk\",\"state\":\"on\",\"attributes\":{\"brightness\":128,\"supported_color_modes\":[\"brightness\"]}},"+
                 "{\"entity_id\":\"climate.studio\",\"state\":\"cool\",\"attributes\":{\"hvac_modes\":[\"off\",\"cool\"],\"supported_features\":1,\"temperature\":23,\"min_temp\":18,\"max_temp\":23.5,\"target_temp_step\":1}}]");
             return Json("[{\"domain\":\"vacuum\",\"services\":{\"start\":{},\"pause\":{},\"return_to_base\":{}}},{\"domain\":\"script\",\"services\":{\"turn_on\":{}}},{\"domain\":\"music_assistant\",\"services\":{\"play_media\":{}}},"+
-                "{\"domain\":\"media_player\",\"services\":{\"media_stop\":{}}},{\"domain\":\"light\",\"services\":{\"turn_on\":{},\"turn_off\":{}}},"+
+                "{\"domain\":\"media_player\",\"services\":{\"media_stop\":{},\"volume_set\":{},\"volume_mute\":{}}},{\"domain\":\"light\",\"services\":{\"turn_on\":{},\"turn_off\":{}}},"+
                 "{\"domain\":\"climate\",\"services\":{\"set_hvac_mode\":{},\"set_temperature\":{}}}]");
         }};
         var settings=new SmartSettings { HaAddress="http://127.0.0.1:8123",HaTokenProtected=LocalData.Protect("test-token") };
@@ -83,6 +83,28 @@ class SmartHomeTests {
             Check(path=="/api/services/music_assistant/play_media"&&posted.Contains("ytmusic://track/AbCdEfG1234")&&posted.Contains("media_player.nest"),
                 "selected track is sent through Music Assistant to the configured speaker");
             Check(ha.CanStopMusic(room.Speaker),"registered speakers advertise a usable stop action");
+            Check(ha.Find(room.Speaker).VolumePercent==45 && ha.Find(room.Speaker).IsVolumeMuted,"speaker status reports volume and mute");
+            await ha.Execute(settings,room,"speaker-volume",CancellationToken.None,"45");
+            var payload=LocalData.Decode<Dictionary<string,object>>(posted);
+            Check(path=="/api/services/media_player/volume_set" && (string)payload["entity_id"]==room.Speaker &&
+                Convert.ToDouble(payload["volume_level"])==0.45,"45 percent maps to 0.45 for the selected speaker");
+            await ha.Execute(settings,room,"speaker-volume",CancellationToken.None,"0");
+            payload=LocalData.Decode<Dictionary<string,object>>(posted);
+            Check(Convert.ToDouble(payload["volume_level"])==0,"zero percent is a valid volume");
+            await ha.Execute(settings,room,"speaker-volume",CancellationToken.None,"100");
+            payload=LocalData.Decode<Dictionary<string,object>>(posted);
+            Check(Convert.ToDouble(payload["volume_level"])==1,"100 percent is a valid volume");
+            await ha.Execute(settings,room,"speaker-unmute",CancellationToken.None);
+            payload=LocalData.Decode<Dictionary<string,object>>(posted);
+            Check(path=="/api/services/media_player/volume_mute" && (string)payload["entity_id"]==room.Speaker &&
+                !(bool)payload["is_volume_muted"],"speaker can leave mute explicitly");
+            await Reject(()=>ha.Execute(settings,room,"speaker-volume",CancellationToken.None,"101"),"out-of-range volume is rejected");
+            await Reject(()=>ha.Execute(settings,room,"speaker-volume",CancellationToken.None,"-1"),"negative volume is rejected");
+            Check(ha.MusicPlaybackIssue(null)!=null && ha.MusicPlaybackIssue(room.Speaker)==null &&
+                RoomDeviceField.Speaker.Find(ha.Entities.Values,"",false,null).First().Id==room.Speaker,
+                "unbound rooms need a selection and Music Assistant speakers are shown before native Cast");
+            await Reject(()=>ha.PlayMusic(settings,"media_player.nest_cast","ytmusic://track/AbCdEfG1234","track",CancellationToken.None),
+                "native Cast is not sent to the Music Assistant play service");
             await ha.Execute(settings,room,"music-stop",CancellationToken.None);
             Check(path=="/api/services/media_player/media_stop"&&posted.Contains("media_player.nest"),"stop targets the same configured speaker");
             Check(ha.Find(room.Lamp).BrightnessPercent==50,"brightness 0-255 is displayed as a percentage");
@@ -102,7 +124,8 @@ class SmartHomeTests {
             Check(!ha.UpdatedUtc.HasValue&&!ha.Can(room.Vacuum,8192),"disconnect disables cached controls");
             await Reject(()=>ha.Execute(settings,room,"shell",CancellationToken.None),"unlisted action rejected");
             await Reject(()=>ha.Execute(settings,room,"cool-on",CancellationToken.None),"disconnected cooling command is rejected");
-            Check(calls==8,"no unintended command after failures");
+            await Reject(()=>ha.Execute(settings,room,"speaker-volume",CancellationToken.None,"40"),"disconnected volume command is rejected");
+            Check(calls==12,"no unintended command after failures");
         }
     }
     static void PlaybackLinks() {
