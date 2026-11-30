@@ -166,6 +166,7 @@ async function boot(){
  if(key==='log')$('history-settings').onclick=()=>send('history-settings');
  channel.addEventListener('message',({data})=>{
    if(data.kind==='state')paint(data);
+   if(data.kind==='time-context')window.timeTheme.renderContext(data);
    if(data.kind==='sample'&&key==='pc')sample(data);
    if(data.kind==='history'&&key==='log'){
      $('badge').textContent=data.status;

@@ -7,22 +7,22 @@ namespace MinaDesk {
     // 05·07·…·03시가 기준점이고 그 사이는 코사인 완화로 이어진다. ui/time-theme.js 의 표와 같은 값이다.
     internal static class TimeTheme {
         sealed class Anchor {
-            internal readonly int Hour; internal readonly Color Tint; internal readonly double K; internal readonly string Emoji;
-            internal Anchor(int hour,string tint,double k,string emoji){Hour=hour;Tint=ColorTranslator.FromHtml(tint);K=k;Emoji=emoji;}
+            internal readonly int Hour; internal readonly Color Tint; internal readonly double K; internal readonly string Icon; internal readonly string Label;
+            internal Anchor(int hour,string tint,double k,string icon,string label){Hour=hour;Tint=ColorTranslator.FromHtml(tint);K=k;Icon=icon;Label=label;}
         }
         static readonly Anchor[] Anchors={
-            new Anchor(5,"#c98aa0",18,"\U0001F304"),   // 동트기 전 장밋빛 🌄
-            new Anchor(7,"#ffcf7a",24,"\U0001F305"),   // 따뜻한 금빛 🌅
-            new Anchor(9,"#ffe9b0",21,"\U0001F31E"),   // 밝은 햇살 🌞
-            new Anchor(11,"#dff5c8",18,"☀️"), // 맑고 산뜻함 ☀️
-            new Anchor(13,"#fff1b0",20,"\U0001F506"),  // 가장 밝은 때 🔆
-            new Anchor(15,"#ffd3a0",21,"\U0001F33B"),  // 복숭아빛 오후 🌻
-            new Anchor(17,"#ff9f6a",26,"\U0001F307"),  // 노을 호박빛 🌇
-            new Anchor(19,"#d07aa8",23,"\U0001F306"),  // 보랏빛 어스름 🌆
-            new Anchor(21,"#7f8cff",21,"\U0001F303"),  // 푸른 저녁 🌃
-            new Anchor(23,"#4fb8d8",20,"\U0001F319"),  // 청록빛 밤 🌙
-            new Anchor(1,"#6f6fd8",18,"\U0001F30C"),   // 깊은 남보라 🌌
-            new Anchor(3,"#3f8f7a",14,"\U0001F320")    // 허브 본래 초록에 가장 가까움 🌠
+            new Anchor(5,"#c98aa0",18,"sunrise","동트기 전"),
+            new Anchor(7,"#ffcf7a",24,"sunrise","아침"),
+            new Anchor(9,"#ffe9b0",21,"sun","이른 오전"),
+            new Anchor(11,"#dff5c8",18,"sun","한낮 전"),
+            new Anchor(13,"#fff1b0",20,"sun","점심"),
+            new Anchor(15,"#ffd3a0",21,"sun","오후"),
+            new Anchor(17,"#ff9f6a",26,"sunset","노을"),
+            new Anchor(19,"#d07aa8",23,"sunset","초저녁"),
+            new Anchor(21,"#7f8cff",21,"moon","저녁"),
+            new Anchor(23,"#4fb8d8",20,"moon","늦은 밤"),
+            new Anchor(1,"#6f6fd8",18,"stars","깊은 밤"),
+            new Anchor(3,"#3f8f7a",14,"stars","새벽")
         };
         // 위치별 배율 (프로토타입 MIX와 같음)
         internal const double HeadMix=0.75, BorderMix=0.95;
@@ -55,34 +55,29 @@ namespace MinaDesk {
             if(t<5.5)return 1-(1-Math.Cos((t-4)/1.5*Math.PI))/2;
             return 0;
         }
-        internal static string TimeEmoji(DateTime now){return Anchors[Slot(Hour(now))].Emoji;}
-
-        // Open-Meteo weather_code → 이모지. 밤에는 맑음을 달로 보여 준다.
-        internal static string WeatherEmoji(string code,bool night) {
+        static string WeatherIcon(string code,bool night) {
             int value;
-            if(code==null || !Int32.TryParse(code,NumberStyles.Integer,CultureInfo.InvariantCulture,out value))return null;
-            if(value==0)return night?"\U0001F319":"☀️";
-            if(value<=2)return night?"☁️":"⛅";
-            if(value==3)return "☁️";
-            if(value<=48)return "\U0001F32B️";
-            if(value<=57)return "\U0001F326️";
-            if(value<=67)return "\U0001F327️";
-            if(value<=77)return "\U0001F328️";
-            if(value<=82)return "\U0001F326️";
-            if(value<=86)return "\U0001F328️";
-            return "⛈️";
+            if(!Int32.TryParse(code,NumberStyles.Integer,CultureInfo.InvariantCulture,out value)||value<0||value>99)return null;
+            if(value==0)return night?"moon":"sun";
+            if(value<=2)return night?"cloud-moon":"cloud-sun";
+            if(value==3)return "cloud";
+            if(value<=48)return "fog";
+            if(value<=57)return "drizzle";
+            if(value<=67)return "rain";
+            if(value<=77)return "snow";
+            if(value<=82)return "rain";
+            if(value<=86)return "snow";
+            return "storm";
         }
 
-        // 창 제목 뒷부분. 매크로 패드는 허브 이름을 유지하고, 나머지 창은 시간대·날씨 이모지와 기온을 보여 준다.
-        internal static string TitleSuffix(string key,DateTime now,WidgetWeatherForecast weather) {
-            if(key=="macro")return " · Mini Workstation Hub";
-            string text="  "+TimeEmoji(now);
-            if(weather!=null) {
-                string icon=WeatherEmoji(weather.code,Night(now)>0.5);
-                if(icon!=null)text+=" "+icon;
-                if(!String.IsNullOrEmpty(weather.temperature) && weather.temperature!="—")text+=" "+weather.temperature;
-            }
-            return text;
+        internal static object HeaderContext(DateTime now,WidgetWeatherForecast weather) {
+            var anchor=Anchors[Slot(Hour(now))];
+            string icon=weather==null?null:WeatherIcon(weather.code,Night(now)>0.5);
+            string temperature=weather==null||weather.temperature=="—"?null:weather.temperature;
+            return new {
+                kind="time-context",periodIcon=anchor.Icon,period=anchor.Label,weatherIcon=icon,
+                weather=icon==null?null:String.IsNullOrEmpty(weather.description)?"날씨":weather.description,temperature
+            };
         }
     }
 }
