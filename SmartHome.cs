@@ -22,6 +22,7 @@ namespace MinaDesk {
         SmartSettings config;
         bool polling,configuring,disposed,executing;
         Form settingsOwner;
+        string settingsRoomId;
         readonly Func<Task<CoreWebView2Environment>> environment;
         readonly Action<string> openYouTube;
         YouTubePlayerWindow player;
@@ -81,26 +82,29 @@ namespace MinaDesk {
                 playback=player!=null?new {mode="video",state=player.PlaybackState,title=player.CurrentTitle,room=(string)null}:
                     speakerRoom!=null?new {mode="speaker",state=speakerState,title=speakerTitle,room=speakerRoom.Name}:null,
                 stopPlayback=player!=null || speakerRoom!=null && ha.CanStopMusic(speakerRoom.Speaker),
-                rooms=config.Rooms.Select(r=>new {
-                    id=r.Id,name=r.Name,vacuum=ha.View(r.Vacuum),speaker=ha.View(r.Speaker),window=ha.View(r.Window),dryer=ha.View(r.Dryer),camera=ha.View(r.Camera),
-                    lamp=ha.LampView(r.Lamp),ac=ha.ClimateView(r.Climate),cameraPreview=!String.IsNullOrEmpty(r.Camera),
-                    start=ha.Can(r.Vacuum,8192),pause=ha.Can(r.Vacuum,4),home=ha.Can(r.Vacuum,16),roomClean=ha.ScriptReady(r.CleanScript),
-                    playMusic=ha.CanPlayMusic(r.Speaker) && ha.CanStopMusic(r.Speaker),
-                    youtubeSources=YouTubeSource.ForRoom(r).Select(link=> {
-                        string video,list,type;
-                        return new {id=link.Id,name=link.Name,video=link.TryVideo(out video,out list),
-                            audio=link.MusicAddress(link.Id.StartsWith("legacy-",StringComparison.Ordinal),out type)!=null};
-                    }).ToArray()
+                rooms=config.Rooms.Select(r=> {
+                    string playbackIssue=ha.MusicPlaybackIssue(r.Speaker);
+                    return new {
+                        id=r.Id,name=r.Name,vacuum=ha.View(r.Vacuum),speaker=ha.SpeakerView(r.Speaker),window=ha.View(r.Window),dryer=ha.View(r.Dryer),camera=ha.View(r.Camera),
+                        lamp=ha.LampView(r.Lamp),ac=ha.ClimateView(r.Climate),cameraPreview=!String.IsNullOrEmpty(r.Camera),
+                        start=ha.Can(r.Vacuum,8192),pause=ha.Can(r.Vacuum,4),home=ha.Can(r.Vacuum,16),roomClean=ha.ScriptReady(r.CleanScript),
+                        playMusic=playbackIssue==null,playbackIssue,
+                        youtubeSources=YouTubeSource.ForRoom(r).Select(link=> {
+                            string video,list,type;
+                            return new {id=link.Id,name=link.Name,video=link.TryVideo(out video,out list),
+                                audio=link.MusicAddress(link.Id.StartsWith("legacy-",StringComparison.Ordinal),out type)!=null};
+                        }).ToArray()
+                    };
                 }).ToArray()
             };
         }
-        internal void Configure(Form owner) {
+        internal void Configure(Form owner,string roomId=null) {
             if(disposed || configuring || owner.IsDisposed)return;
-            if(polling || executing) { settingsOwner=owner;return; }
+            if(polling || executing) { settingsOwner=owner;settingsRoomId=roomId;return; }
             if(archive!=null && archive.Busy) { MessageBox.Show(owner,"영상 작업이 끝난 뒤 설정을 바꿔 주세요.","영상 작업 중");return; }
             configuring=true;
             try {
-                using(var dialog=new SmartSettingsDialog(owner,config,youtube,theme(),ha)) {
+                using(var dialog=new SmartSettingsDialog(owner,config,youtube,theme(),ha,roomId)) {
                     if(dialog.ShowDialog(owner)!=DialogResult.OK)return;
                     LocalData.Write(configFile,dialog.Value);
                     if(config.HaAddress!=dialog.Value.HaAddress)ClearSpeaker();
@@ -113,8 +117,9 @@ namespace MinaDesk {
         void OpenPendingSettings() {
             if(polling || executing || settingsOwner==null)return;
             var owner=settingsOwner;settingsOwner=null;
+            string roomId=settingsRoomId;settingsRoomId=null;
             if(owner.IsDisposed || !owner.IsHandleCreated)return;
-            owner.BeginInvoke(new Action(()=>Configure(owner)));
+            owner.BeginInvoke(new Action(()=>Configure(owner,roomId)));
         }
         internal async Task<string> Execute(Form owner,string action,string roomId,string id) {
             if(action=="camera-shot")return await TakeRoomPicture((DeskWindow)owner,roomId,id);
@@ -219,8 +224,11 @@ namespace MinaDesk {
                 else throw new IOException("아직 완성 영상이 없습니다.");
                 return "완성 영상 열림";
             }
+            bool speakerControl=action=="speaker-volume" || action=="speaker-unmute";
+            if(speakerControl)await WaitForPoll();
             await ha.Execute(config,room,action,stop.Token,id);
             await ha.Refresh(config,stop.Token);
+            if(speakerControl)return room.Name+" · 구글 스피커에 "+(action=="speaker-volume"?"볼륨 변경을":"음소거 해제를")+" 요청했습니다.";
             string device=action.StartsWith("lamp-",StringComparison.Ordinal)?"책상 스탠드":action.StartsWith("cool-",StringComparison.Ordinal)?"작업실 냉방":action;
             return room.Name+" · "+device+" 요청을 보냈습니다.";
         }
@@ -288,8 +296,8 @@ namespace MinaDesk {
                 string address=source.MusicAddress(source.Id.StartsWith("legacy-",StringComparison.Ordinal),out type);
                 if(address==null)throw new ArgumentException("스피커에서는 YouTube Music에 있는 곡이나 Music Assistant의 재생목록을 선택하세요.");
                 await WaitForPoll();
-                if(!ha.CanPlayMusic(room.Speaker) || !ha.CanStopMusic(room.Speaker))
-                    throw new InvalidOperationException("구글 스피커의 재생과 정지 기능을 연결 설정에서 확인하세요.");
+                string issue=ha.MusicPlaybackIssue(room.Speaker);
+                if(issue!=null)throw new InvalidOperationException(issue);
                 if(speakerRoom!=null && (speakerStopping || speakerRoom.Speaker!=room.Speaker) && !await StopSpeaker())
                     return "이전 스피커가 정지한 뒤 다시 눌러 주세요.";
                 if(player!=null)player.Close();
