@@ -1,6 +1,6 @@
 (() => {
   let state=null,selected='';
-  const chosenDays={}, chosenSources=new Map();
+  const chosenDays={}, chosenSources=new Map(), volumeDrafts=new Map();
   try { selected=localStorage.getItem('smart-room')||''; } catch {}
   const labels={cleaning:'청소 중',docked:'충전대',returning:'복귀 중',paused:'일시정지',idle:'대기',error:'기기 확인 필요',playing:'재생 중',recording:'녹화 중',streaming:'스트리밍 중',running:'작동 중',open:'열림',closed:'닫힘',off:'꺼짐',on:'켜짐'};
   const text=value=>labels[value]||value;
@@ -26,6 +26,41 @@
   function controls(node,buttons) {
     const row=element('div',null,'device-controls');
     row.append(...buttons);node.append(row);
+  }
+  function speakerControls(node,room) {
+    const speaker=room.speaker;
+    if(!speaker)return;
+    const actual=Number.isInteger(speaker.volume)?speaker.volume:null;
+    const key=room.id+'|'+speaker.id;
+    const row=element('div',null,'device-controls speaker-volume');
+    const current=actual===null?'현재 볼륨 확인 중':'현재 볼륨 '+actual+'%';
+    const label=element('label',null);
+    const description=element('span',current+(speaker.muted?' · 음소거':''));
+    label.append(description);
+    row.append(label);
+    if(speaker.canSetVolume) {
+      const slider=element('input');
+      slider.type='range';slider.min='0';slider.max='100';slider.step='1';
+      slider.setAttribute('aria-label','구글 스피커 볼륨');
+      slider.value=String(volumeDrafts.get(key)??actual??45);
+      slider.disabled=!!state.busy;
+      const apply=element('button','볼륨 적용');
+      const showValue=()=>{
+        description.textContent=current+(speaker.muted?' · 음소거':'')+' · 설정 '+slider.value+'%';
+      };
+      showValue();
+      slider.oninput=()=>{volumeDrafts.set(key,Number(slider.value));showValue();};
+      label.append(slider);
+      apply.disabled=!!state.busy;
+      apply.onclick=()=>{
+        volumeDrafts.delete(key);
+        press(apply);
+        request('speaker-volume',slider.value);
+      };
+      row.append(apply);
+    }
+    if(speaker.canUnmute)row.append(button('음소거 해제','speaker-unmute'));
+    node.append(row);
   }
   function currentRoom() { return state?.rooms.find(room=>room.id===selected); }
   function windowStatus(sensor) {
@@ -56,7 +91,16 @@
     controls(vacuum,[button('시작','start',room.start),button('일시정지','pause',room.pause),button('복귀','return',room.home)]);
     controls(vacuum,[button('이 방 다시 청소','room-clean',room.roomClean)]);
     if(!room.roomClean)vacuum.append(element('small','방별 청소는 HA에서 검증한 스크립트를 연결하면 켜집니다.'));
-    const music=card('구글 스피커 연결',status(room.speaker,'Music Assistant의 스피커를 연결하세요.'));
+    const speaker=room.speaker;
+    const music=card('구글 스피커 연결',speaker?speaker.name+' · '+status(speaker,'연결 전'):'이 방에 연결된 스피커 없음');
+    if(room.playbackIssue) {
+      music.append(element('p',room.playbackIssue));
+      const connect=element('button','이 방 스피커 설정');
+      connect.disabled=!!state.busy;
+      connect.onclick=()=>send('smart-settings',{roomId:room.id});
+      controls(music,[connect]);
+    }
+    speakerControls(music,room);
     const sources=room.youtubeSources||[];
     let stored=chosenSources.get(room.id);
     if(stored===undefined)try {stored=localStorage.getItem('youtube-source-'+room.id);} catch {}
