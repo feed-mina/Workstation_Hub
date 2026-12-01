@@ -25,6 +25,8 @@ namespace MinaDesk {
         readonly Timer save=new Timer{Interval=350}, sample=new Timer{Interval=1500}, gpuTimer=new Timer{Interval=6000}, instanceTimer=new Timer{Interval=500};
         readonly Telemetry telemetry=new Telemetry();
         readonly MacroCommands commands;
+        readonly RemoteControl remote=new RemoteControl();
+        bool remoteAsking;
         readonly ProjectSkills skills;
         readonly SmartHome smart;
         readonly DeveloperConsole developer;
@@ -125,6 +127,7 @@ namespace MinaDesk {
             else {DeskWindow win;if(Windows.TryGetValue(key,out win)){
                 if(win.WindowState==FormWindowState.Normal)Config.Panels[key].Remember(win.Bounds);
                 Windows.Remove(key);win.Dispose();
+                if(key=="macro")remote.Reset();
             }}
             Save();RefreshSampling();AddLog("기능",Titles[Array.IndexOf(Keys,key)]+(on?" 켜짐":" 꺼짐"));Broadcast();
         }
@@ -231,7 +234,7 @@ namespace MinaDesk {
                 if(!ending && gpuTimer.Enabled && !requested.IsDisposed)requested.Send(new {kind="gpu-sample",status="Windows GPU 카운터를 읽을 수 없습니다."});
             }finally{gpuReading=false;}
         }
-        object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),claudeButtons=true,skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
+        object Snapshot(){return new {kind="state",version=typeof(Hub).Assembly.GetName().Version.ToString(3),theme=Config.Theme,mode,home=studio,smart=smart.Snapshot(),macro=commands.Snapshot(),remote=new{name=RemoteControl.Clean(Environment.MachineName,24),commands=RemoteControl.Catalog()},claudeButtons=true,skills=skills.Snapshot(),active=active.ToArray(),enabled=Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled)};}
         void Broadcast(){
             var state=Snapshot();
             foreach(var w in Windows.Values)if(!Settings.IsExtension(w.Key))w.Send(state);
@@ -307,7 +310,8 @@ namespace MinaDesk {
             if(msg==null)return;
             string type=StringValue(msg,"type"),id=StringValue(msg,"id");
             if(id=="mic_mute")id="volume_mute";
-            if(type=="ready"){sender.Ready=true;Ready(sender);return;}
+            if(type=="ready"){if(sender.Key=="macro")remote.Reset();sender.Ready=true;Ready(sender);return;}
+            if(sender.Key=="macro" && type!=null && type.StartsWith("link-",StringComparison.Ordinal)){await HandleLink(sender,type,msg);return;}
             if(sender.Key=="dev" && (type=="developer-ai" || type=="developer-models")){await developer.HandleUtility(sender,type,msg);return;}
             if(type=="developer-show" && sender.Key=="macro"){ShowPanel("dev");return;}
             if(sender.Key=="dev" && (type=="developer-run" || type=="developer-choose" || type=="developer-result-open" || type=="developer-auto-branches" || type=="developer-cancel")){
@@ -372,6 +376,52 @@ namespace MinaDesk {
                 var value=studio[id];text=names[id]+" · "+(value is bool?((bool)value?"켜짐":"꺼짐"):value.ToString())+" (시연)";
             }else return;
             AddLog(sender.Key=="macro"?"매크로":"스마트홈",text);Broadcast();sender.Send(new {kind="notice",text});
+        }
+        // 기기 직접 연결(ui/link.js)의 요청. 상대 기기가 보낸 글자는 화면에서 한 번 걸러져 오지만 여기서 다시 확인합니다.
+        async System.Threading.Tasks.Task HandleLink(DeskWindow sender,string type,Dictionary<string,object> msg) {
+            string session=StringValue(msg,"session");
+            if(type=="link-copy") {
+                string code=StringValue(msg,"code");bool copied=false;
+                if(RemoteControl.ValidInvite(code)) {
+                    try{Clipboard.SetText(code);copied=true;}catch(System.Runtime.InteropServices.ExternalException){}
+                }
+                sender.Send(new{kind="link-copied",ok=copied});return;
+            }
+            if(type=="link-open"){if(remote.Open(session))AddLog("기기 연결","직접 연결됨 · 원격 명령은 허용 전");return;}
+            if(type=="link-close"){if(remote.Close(session))AddLog("기기 연결","연결 종료 · 원격 명령 허용 해제");return;}
+            if(type=="link-sent") {
+                string sent=RemoteControl.Name(StringValue(msg,"id"));
+                if(sent!=null && remote.Session!=null)AddLog("기기 연결","상대 PC로 보냄 · "+sent);
+                return;
+            }
+            if(type=="link-ask") {
+                string code=StringValue(msg,"code");
+                if(remoteAsking)return;
+                if(!remote.CanAsk(session) || !RemoteControl.ValidCode(code)){sender.Send(new{kind="link-grant",session,ok=false});return;}
+                string name=RemoteControl.Clean(StringValue(msg,"name"),24);
+                string question="직접 연결된 기기"+(name.Length>0?"("+name+")":"")+"가 이 PC에 아래 명령을 보낼 수 있게 허용할까요?\n\n· "+RemoteControl.AllowedNames().Replace(" · ","\n· ")+
+                    "\n\n확인 번호: "+code.Substring(0,3)+" "+code.Substring(3)+"\n상대 기기 화면의 확인 번호와 같을 때만 '예'를 누르세요.\n\n연결을 끊거나 매크로 창을 닫으면 허용도 끝납니다.";
+                remoteAsking=true;DialogResult answer;
+                try{answer=MessageBox.Show(sender,question,"기기 직접 연결 · 원격 명령 허용",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2);}
+                finally{remoteAsking=false;}
+                if(ending || sender.IsDisposed)return;
+                // 확인 창이 떠 있는 동안 연결이 끊겼다면 허용하지 않습니다.
+                bool allow=answer==DialogResult.Yes && session==remote.Session;
+                remote.Decide(session,allow);
+                AddLog("기기 연결",allow?"원격 명령 허용 · "+RemoteControl.AllowedNames():"원격 명령 허용 안 함");
+                sender.Send(new{kind="link-grant",session,ok=allow});return;
+            }
+            if(type=="link-command") {
+                object number;
+                if(!msg.TryGetValue("n",out number) || !(number is int))return;
+                string id=StringValue(msg,"id"),refusal=remote.Refusal(session,id,DateTime.UtcNow);
+                if(refusal!=null){sender.Send(new{kind="link-result",session,n=(int)number,ok=false,text=refusal});return;}
+                string text=await commands.Execute(id,sender);
+                if(ending)return;
+                AddLog("원격 명령",text);Broadcast();
+                bool done=!text.StartsWith("실행 실패",StringComparison.Ordinal) && text!="이미 실행 중입니다.";
+                if(!sender.IsDisposed)sender.Send(new{kind="link-result",session,n=(int)number,ok=done,text});
+            }
         }
         internal void ScheduleClose(DeskWindow w){w.BeginInvoke(new Action(()=>{if(!ending&&Windows.ContainsKey(w.Key)&&Windows[w.Key]==w)Enable(w.Key,false);}));}
         protected override void ExitThreadCore(){

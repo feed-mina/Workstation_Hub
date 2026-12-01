@@ -209,4 +209,16 @@ class MobileRegressionTest {
         assertEquals("", MobileDraft.compose("", "앱 기본 모델", "앱 기본값"))
         assertEquals(4000, MobileDraft.compose(input + "extra", "앱 기본 모델", "앱 기본값").length)
     }
+
+    @Test fun remoteLinkAcceptsOnlyWellFormedSessionsInvitesAndKnownCommandNames() {
+        assertTrue(RemoteLink.validSession("0123456789abcdef0123456789abcdef"))
+        for (bad in listOf(null, "", "0123456789ABCDEF0123456789ABCDEF", "0123456789abcdef0123456789abcde", "0123456789abcdef0123456789abcdef\n")) assertFalse(RemoteLink.validSession(bad))
+        assertTrue(RemoteLink.validInvite("WSH1.eyJpZCI6IjAifQ=="))
+        for (bad in listOf(null, "WSH1.", "hello", "WSH1.abc\ncalc", "WSH1." + "A".repeat(8000))) assertFalse(RemoteLink.validInvite(bad))
+        assertEquals("PC 잠금", RemoteLink.name("pc_lock"))
+        for (unknown in listOf(null, "vscode", "terminal", "record", "screenshot", "PC_LOCK")) assertNull(RemoteLink.name(unknown))
+        assertEquals("Pixel 9", RemoteLink.clean("  Pixel\u0000 9\r\n ", 24))
+        assertEquals(24, RemoteLink.clean("가".repeat(40), 24).length)
+        assertEquals("", RemoteLink.clean(null, 24))
+    }
 }

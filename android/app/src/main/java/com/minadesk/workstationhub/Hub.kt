@@ -63,6 +63,7 @@ internal class Hub(private val app: Application) {
     private val developerScope = UUID.randomUUID().toString().replace("-", "")
     private var lastResultUrls: List<String?> = emptyList()
     private var mode = "대기"
+    private var linkSession: String? = null
     private var skillsStatus = PHONE_SKILLS_STATUS
     private var sampling = false
     private val sampler = object : Runnable {
@@ -117,6 +118,7 @@ internal class Hub(private val app: Application) {
             "muted" to commands.muted(), "recording" to null, "busy" to emptyList<String>(),
             "accounts" to obj("mediaProvider" to mediaProvider, "connections" to listOf("media", "youtube_upload", "naver_blog_upload").map { obj("key" to it, "connected" to true) })
         ),
+        "remote" to obj("name" to RemoteLink.clean(android.os.Build.MODEL, 24), "commands" to emptyList<Any>()),
         "skills" to skillsSnapshot(), "active" to active.toList(), "enabled" to KEYS.associateWith { true }
     )
 
@@ -170,9 +172,10 @@ internal class Hub(private val app: Application) {
         var id = msg.text("id")
         if (id == "mic_mute") id = "volume_mute"
         when {
-            type == "ready" -> ready(sender)
+            type == "ready" -> { if (sender.key == "macro") linkSession = null; ready(sender) }
             sender.key == "dev" && (type == "developer-ai" || type == "developer-models") -> handleUtility(sender, type, id, msg.text("provider"))
             type == "developer-show" && sender.key == "macro" -> host?.showPanel("dev")
+            sender.key == "macro" && type.startsWith("link-") -> handleLink(sender, type, msg)
             sender.key == "dev" && type == "developer-run" -> handleRun(sender, id, msg.text("value"))
             sender.key == "dev" && type == "developer-choose" -> handleChoose(sender, id, msg.text("value"), msg.text("effort"))
             sender.key == "dev" && type == "developer-result-open" -> {
@@ -197,6 +200,29 @@ internal class Hub(private val app: Application) {
             }
             type == "macro" && sender.key == "macro" && id != null && id in MACRO_ACTIONS -> handleMacro(sender, id, msg.text("label"))
             type == "home" && sender.key == "home" && id != null -> handleStudio(sender, id, msg)
+        }
+    }
+
+    /** 기기 직접 연결. 휴대폰은 조종하는 쪽만 맡고, 상대가 보낸 원격 명령과 허용 요청은 모두 거절합니다. */
+    private fun handleLink(sender: PanelView, type: String, msg: JSONObject) {
+        val session = msg.text("session")
+        when (type) {
+            "link-copy" -> {
+                val code = msg.text("code")
+                val copied = code != null && RemoteLink.validInvite(code) && try {
+                    (app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("기기 연결 코드", code)); true
+                } catch (_: Exception) { false }
+                sender.send(obj("kind" to "link-copied", "ok" to copied))
+            }
+            "link-open" -> if (RemoteLink.validSession(session)) { linkSession = session; addLog("기기 연결", "직접 연결됨") }
+            "link-close" -> if (session != null && session == linkSession) { linkSession = null; addLog("기기 연결", "연결 종료") }
+            "link-sent" -> RemoteLink.name(msg.text("id"))?.let { if (linkSession != null) addLog("기기 연결", "PC로 보냄 · $it") }
+            "link-ask" -> if (RemoteLink.validSession(session)) sender.send(obj("kind" to "link-grant", "session" to session, "ok" to false))
+            "link-command" -> {
+                val number = msg.integer("n")
+                if (RemoteLink.validSession(session) && number != null)
+                    sender.send(obj("kind" to "link-result", "session" to session, "n" to number, "ok" to false, "text" to RemoteLink.REFUSAL))
+            }
         }
     }
 

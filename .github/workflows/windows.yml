@@ -17,6 +17,10 @@ jobs:
           node tests/macro-ui.cjs
           node tests/smart-ui.cjs
           node tests/hardware-ai-ui.cjs
+          node tests/link-ui.cjs
+      - name: Remote-control approval and allow-list guards
+        shell: pwsh
+        run: ./tests/test-remote.ps1
       - name: Install external media tool for fixtures
         run: choco install ffmpeg --yes --no-progress
       - name: Project skill persistence, recovery and desktop handoff guards

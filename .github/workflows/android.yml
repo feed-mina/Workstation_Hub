@@ -3,9 +3,9 @@ on:
   push:
     # main 에 병합된 Android·화면 변경도 APK 빌드와 API 30·36 에뮬레이터 시험을 거칩니다.
     branches: [main, mobile]
-    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tests/android-test-failures.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
+    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tests/link-ui.cjs', 'tests/android-test-failures.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tests/android-test-failures.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
+    paths: ['android/**', 'ui/**', 'tests/mobile-*.cjs', 'tests/link-ui.cjs', 'tests/android-test-failures.cjs', 'tools/android-policy.cjs', 'tools/verify-android-bundle.py', 'docs/privacy-android.md', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -23,6 +23,7 @@ jobs:
           node tests/macro-ui.cjs
           node tests/hardware-ai-ui.cjs
           node tests/smart-ui.cjs
+          node tests/link-ui.cjs
           node tools/android-policy.cjs --check
       - uses: actions/setup-java@v4
         with:
