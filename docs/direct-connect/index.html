@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>기기 직접 연결 · Workstation Hub</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b1513;
+    --panel: #12201d;
+    --inset: #0d1816;
+    --border: #31443e;
+    --text: #f1f5ee;
+    --muted: #b4c5bc;
+    --accent: #bcf198;
+    --error: #ffb6a9;
+    font-family: "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans CJK KR", system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; line-height: 1.55; word-break: keep-all; }
+  [hidden] { display: none !important; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  header, main { width: min(1120px, calc(100% - 48px)); margin-inline: auto; }
+  .top { border-bottom: 1px solid var(--border); }
+  header { min-height: 68px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+  .brand { display: inline-flex; align-items: center; gap: 11px; font-weight: 750; letter-spacing: -.02em; }
+  .mark {
+    display: grid; place-items: center; width: 29px; height: 29px;
+    border-radius: 8px; background: #243c32; color: var(--accent); font-size: 17px;
+  }
+  .guide { font-size: 14px; text-underline-offset: 4px; }
+  main { padding-block: 48px 52px; }
+  .intro { display: grid; grid-template-columns: 1fr minmax(260px, 340px); gap: 26px; align-items: end; margin-bottom: 28px; }
+  h1, h2, p { margin: 0; }
+  h1 { font-size: clamp(36px, 5.8vw, 62px); line-height: 1.14; letter-spacing: -.065em; }
+  h2 { font-size: 21px; letter-spacing: -.04em; }
+  .intro p, .panel-heading p, .step, .route, .empty { color: var(--muted); }
+  .intro p { margin-top: 13px; max-width: 38ch; }
+  .network { padding: 14px 16px; border-radius: 16px; border: 1px solid var(--border); background: var(--panel); }
+  .nodes { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; text-align: center; }
+  .endpoint { padding: 4px 9px; border-radius: 6px; background: #22352e; font-size: 13px; font-weight: 700; }
+  .wire {
+    position: relative; height: 2px; color: #70847a;
+    background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 8px);
+  }
+  .wire::before, .wire::after {
+    content: ""; display: block; position: absolute; top: -2px;
+    width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+  }
+  .wire::before { left: 0; }
+  .wire::after { right: 0; }
+  .network[data-state="open"] .wire { color: var(--accent); background: currentColor; }
+  .network footer { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 11px; font-size: 13px; }
+  #status { font-weight: 750; }
+  .network[data-state="open"] #status { color: var(--accent); }
+  .network[data-state="error"] #status { color: var(--error); }
+  .workspace { display: grid; grid-template-columns: 1.08fr 1fr; gap: 18px; align-items: start; }
+  .panel { min-width: 0; border: 1px solid var(--border); border-radius: 20px; overflow: hidden; background: var(--panel); }
+  .panel-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 20px 22px; border-bottom: 1px solid var(--border); }
+  .panel-heading p { font-size: 14px; margin-top: 4px; }
+  .pairing { padding: 20px 22px 22px; }
+  .role-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  button, input, textarea { font: inherit; }
+  button {
+    min-height: 44px; padding: 9px 13px; border: 1px solid transparent;
+    border-radius: 8px; background: var(--accent); color: #152415; font-weight: 750; cursor: pointer;
+  }
+  button:hover:enabled { filter: brightness(1.1); }
+  button:disabled { opacity: .48; cursor: default; }
+  button.secondary { background: #1c2c27; color: var(--text); border-color: #465f54; }
+  button.small { padding-inline: 10px; font-size: 13px; }
+  .step, #feedback { margin-top: 12px; font-size: 14px; }
+  #feedback:empty { margin-top: 0; }
+  #feedback[data-error="true"] { color: var(--error); }
+  .field { margin-top: 18px; }
+  .field label { display: block; margin-bottom: 7px; font-size: 14px; font-weight: 750; }
+  input, textarea {
+    color: var(--text); background: var(--inset); border: 1px solid #465f54;
+    border-radius: 8px; padding: 10px; min-width: 0;
+  }
+  textarea { display: block; width: 100%; min-height: 72px; resize: vertical; font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
+  .field button { margin-top: 8px; }
+  .messenger-content { padding: 16px 20px 20px; }
+  .messages {
+    height: 220px; overflow-y: auto; overscroll-behavior: contain;
+    background: var(--inset); border: 1px solid var(--border); border-radius: 11px;
+    padding: 13px; display: flex; flex-direction: column;
+  }
+  .empty { margin: auto; font-size: 14px; text-align: center; }
+  #messages { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  #messages li { max-width: 90%; border-radius: 9px; background: #263a32; padding: 6px 10px; overflow-wrap: anywhere; white-space: pre-wrap; }
+  #messages .mine { align-self: flex-end; background: #31492b; }
+  #messages small { display: block; color: var(--muted); font-size: 12px; margin-bottom: 1px; }
+  #chat { display: flex; gap: 8px; margin-top: 12px; }
+  #chat input { flex: 1; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  @media (max-width: 740px) {
+    header, main { width: calc(100% - 32px); }
+    main { padding-block: 30px; }
+    .intro, .workspace { grid-template-columns: 1fr; gap: 14px; }
+    .intro { margin-bottom: 16px; }
+    .panel-heading, .pairing, .messenger-content { padding-inline: 15px; }
+    .intro p { margin-top: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="top">
+  <header>
+    <span class="brand"><span class="mark" aria-hidden="true">↔</span> Workstation Hub</span>
+    <a class="guide" href="https://github.com/feed-mina/Workstation_Hub/blob/codex/direct-device-connect/docs/direct-connect/README.md" target="_blank" rel="noopener noreferrer">연결 가이드 <span aria-hidden="true">↗</span></a>
+  </header>
+</div>
+<main>
+  <div class="intro">
+    <div>
+      <h1>기기 직접 연결</h1>
+      <p>같은 네트워크의 휴대폰과 PC, 또는 두 PC에서 이 페이지를 열고 메시지를 주고받으세요.</p>
+    </div>
+    <section class="network" id="network" aria-label="연결 상태">
+      <div class="nodes" aria-hidden="true">
+        <span class="endpoint">이 기기</span><span class="wire"></span><span class="endpoint">상대 기기</span>
+      </div>
+      <footer role="status"><span id="status">연결 대기</span><span id="route" class="route">같은 네트워크</span></footer>
+    </section>
+  </div>
+  <div class="workspace">
+    <section class="panel" aria-labelledby="pair-heading">
+      <div class="panel-heading">
+        <div><h2 id="pair-heading">기기 연결</h2><p id="role-label">이 기기의 역할을 고르세요.</p></div>
+        <button type="button" class="secondary small" id="reset" hidden>연결 초기화</button>
+      </div>
+      <div class="pairing">
+        <div class="role-buttons" id="roles">
+          <button type="button" id="offer">연결 시작</button>
+          <button type="button" class="secondary" id="join">코드로 참여</button>
+        </div>
+        <p class="step" id="step">한 기기에서 연결을 시작하고, 다른 기기는 코드로 참여하세요.</p>
+        <div class="field" id="out-field" hidden>
+          <label id="out-label" for="out-code">보낼 코드</label>
+          <textarea id="out-code" rows="2" readonly spellcheck="false" dir="ltr"></textarea>
+          <button type="button" id="copy" class="secondary small">코드 복사</button>
+        </div>
+        <div class="field" id="in-field" hidden>
+          <label id="in-label" for="in-code">받은 코드</label>
+          <textarea id="in-code" rows="2" maxlength="24000" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea>
+          <button type="button" id="apply">코드 적용</button>
+        </div>
+        <p id="feedback" role="status"></p>
+        <noscript><p>연결하려면 브라우저에서 자바스크립트를 켜세요.</p></noscript>
+      </div>
+    </section>
+    <section class="panel" aria-labelledby="message-heading">
+      <div class="panel-heading">
+        <div><h2 id="message-heading">메시지 시험</h2><p>두 기기에서 각각 한 번씩 보내세요.</p></div>
+      </div>
+      <div class="messenger-content">
+        <div class="messages" id="transcript">
+          <p id="empty" class="empty">연결되면 메시지를 보낼 수 있어요.</p>
+          <ul id="messages" role="log" aria-label="메시지"></ul>
+        </div>
+        <form id="chat" autocomplete="off">
+          <label class="sr-only" for="message">메시지 입력</label>
+          <input id="message" maxlength="500" placeholder="메시지 입력" disabled>
+          <button id="send" disabled>보내기</button>
+        </form>
+        <p id="send-feedback" class="step" role="status" hidden></p>
+      </div>
+    </section>
+  </div>
+</main>
+<script>
+"use strict";
+
+const $ = (id) => document.getElementById(id);
+const codePrefix = "WSH1.";
+const maxCodeLength = 24000;
+const maxMessageLength = 500;
+let active = null;
+
+function status(label, state = "", route = "같은 네트워크") {
+  $("network").dataset.state = state;
+  $("status").textContent = label;
+  $("route").textContent = route;
+}
+
+function feedback(message = "", error = false) {
+  $("feedback").textContent = message;
+  $("feedback").dataset.error = String(error);
+}
+
+function chatEnabled(enabled) {
+  $("message").disabled = !enabled;
+  $("send").disabled = !enabled;
+}
+
+function closeActive() {
+  const session = active;
+  active = null;
+  if (session) {
+    session.cancel.abort();
+    clearTimeout(session.connectTimer);
+    session.channel?.close();
+    session.peer.close();
+  }
+  chatEnabled(false);
+}
+
+function reset() {
+  closeActive();
+  $("roles").hidden = false;
+  $("reset").hidden = true;
+  $("in-field").hidden = $("out-field").hidden = true;
+  $("in-code").value = $("out-code").value = $("message").value = "";
+  $("in-code").disabled = $("apply").disabled = false;
+  $("messages").replaceChildren();
+  $("empty").hidden = false;
+  $("empty").textContent = "연결되면 메시지를 보낼 수 있어요.";
+  $("send-feedback").hidden = true;
+  $("role-label").textContent = "이 기기의 역할을 고르세요.";
+  $("step").textContent = "한 기기에서 연결을 시작하고, 다른 기기는 코드로 참여하세요.";
+  status("연결 대기");
+  feedback();
+}
+
+function chooseRole(label, detail) {
+  $("roles").hidden = true;
+  $("reset").hidden = false;
+  $("role-label").textContent = label;
+  $("step").textContent = detail;
+  feedback();
+}
+
+function showInput(label, button) {
+  $("in-label").textContent = label;
+  $("apply").textContent = button;
+  $("in-field").hidden = false;
+}
+
+function showOutput(label, code) {
+  $("out-label").textContent = label;
+  $("out-code").value = code;
+  $("out-field").hidden = false;
+}
+
+function fail(session, message, label = "연결 실패") {
+  if (active !== session) return;
+  closeActive();
+  $("in-field").hidden = $("out-field").hidden = true;
+  $("in-code").value = $("out-code").value = "";
+  $("step").textContent = "양쪽에서 연결을 초기화한 뒤 새 코드로 시작하세요.";
+  status(label, label === "연결 종료" ? "" : "error");
+  feedback(message, label !== "연결 종료");
+}
+
+function checkCandidates(sdp) {
+  const candidates = (sdp ?? "").split(/\r?\n/).filter((line) => line.startsWith("a=candidate:"));
+  if (candidates.length === 0) {
+    throw new Error("직접 연결 주소가 없습니다. 네트워크 연결과 브라우저의 로컬 네트워크 허용 여부를 확인하세요.");
+  }
+  if (candidates.some((line) => line.trim().split(/\s+/).slice(6, 8).join(" ") !== "typ host")) {
+    throw new Error("같은 네트워크에서 만든 직접 연결 코드를 사용하세요.");
+  }
+}
+
+function encodeCode(id, description) {
+  checkCandidates(description.sdp);
+  const bytes = new TextEncoder().encode(JSON.stringify({ id, type: description.type, sdp: description.sdp }));
+  const code = codePrefix + btoa(String.fromCharCode(...bytes));
+  if (code.length > maxCodeLength) throw new Error("연결 코드가 너무 깁니다.");
+  return code;
+}
+
+function decodeCode(raw, type) {
+  const code = raw.trim();
+  let data;
+  try {
+    if (!code.startsWith(codePrefix) || code.length > maxCodeLength) throw new Error();
+    const bytes = Uint8Array.from(atob(code.slice(codePrefix.length)), (character) => character.charCodeAt(0));
+    data = JSON.parse(new TextDecoder().decode(bytes));
+    if (!data || typeof data.id !== "string" || !/^[0-9a-f]{32}$/.test(data.id) ||
+        typeof data.sdp !== "string" || !["offer", "answer"].includes(data.type)) throw new Error();
+  } catch {
+    throw new Error("코드의 처음부터 끝까지 복사했는지 확인하세요.");
+  }
+  if (data.type !== type) throw new Error(type === "offer" ? "초대 코드를 붙여넣으세요." : "응답 코드를 붙여넣으세요.");
+  checkCandidates(data.sdp);
+  return data;
+}
+
+function waitForCandidates(session) {
+  const { peer, cancel } = session;
+  if (peer.iceGatheringState === "complete") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => finish(new Error("직접 연결 주소를 수집하는 시간이 초과됐습니다.")), 12000);
+    function finish(error) {
+      clearTimeout(timer);
+      peer.removeEventListener("icegatheringstatechange", onChange);
+      cancel.signal.removeEventListener("abort", onAbort);
+      if (error) reject(error);
+      else resolve();
+    }
+    function onChange() {
+      if (peer.iceGatheringState === "complete") finish();
+    }
+    function onAbort() { finish(new Error("연결 초기화")); }
+    peer.addEventListener("icegatheringstatechange", onChange);
+    cancel.signal.addEventListener("abort", onAbort);
+    if (cancel.signal.aborted) onAbort();
+  });
+}
+
+async function localCode(session, description) {
+  await session.peer.setLocalDescription(description);
+  await waitForCandidates(session);
+  return encodeCode(session.id, session.peer.localDescription);
+}
+
+function newSession(id) {
+  const peer = new RTCPeerConnection({ iceServers: [] });
+  const session = { id, peer, cancel: new AbortController(), channel: null, connectTimer: null };
+  active = session;
+  peer.addEventListener("connectionstatechange", () => {
+    if (active !== session) return;
+    if (peer.connectionState === "failed") {
+      fail(session, "같은 네트워크인지 확인하고 게스트 Wi-Fi, VPN, 방화벽 설정을 확인하세요.");
+    } else if (peer.connectionState === "disconnected" && session.channel?.readyState === "open") {
+      chatEnabled(false);
+      status("연결 복구 중", "", "네트워크 확인 중");
+      expectConnection(session);
+    } else if (peer.connectionState === "connected" && session.channel?.readyState === "open") {
+      reportOpen(session);
+    }
+  });
+  return session;
+}
+
+function expectConnection(session) {
+  clearTimeout(session.connectTimer);
+  session.connectTimer = setTimeout(() => {
+    fail(session, "응답 코드를 상대 기기에 적용했는지, 두 기기가 같은 네트워크인지 확인하세요.");
+  }, 30000);
+}
+
+async function showRoute(session) {
+  try {
+    const stats = await session.peer.getStats();
+    if (active !== session || session.peer.connectionState !== "connected") return;
+    const transport = [...stats.values()].find((entry) => entry.type === "transport" && entry.selectedCandidatePairId);
+    const pair = stats.get(transport?.selectedCandidatePairId);
+    if (stats.get(pair?.localCandidateId)?.candidateType === "host" &&
+        stats.get(pair?.remoteCandidateId)?.candidateType === "host") {
+      $("route").textContent = "기기 간 경로 확인";
+    }
+  } catch {
+    // 브라우저가 경로 통계를 제공하는 경우에만 확인 결과를 표시합니다.
+  }
+}
+
+function reportOpen(session) {
+  if (active !== session) return;
+  clearTimeout(session.connectTimer);
+  status("직접 연결됨", "open", "암호화된 데이터 채널");
+  $("step").textContent = "메시지를 보내 상대 기기에 표시되는지 확인하세요.";
+  $("in-field").hidden = $("out-field").hidden = true;
+  $("in-code").value = $("out-code").value = "";
+  $("empty").textContent = "첫 메시지를 보내세요.";
+  chatEnabled(true);
+  feedback();
+  void showRoute(session);
+}
+
+function attachChannel(session, channel) {
+  session.channel = channel;
+  channel.addEventListener("open", () => reportOpen(session));
+  channel.addEventListener("close", () => fail(session, "상대 기기에서 통신 채널이 닫혔습니다.", "연결 종료"));
+  channel.addEventListener("error", () => fail(session, "메시지 채널에 오류가 발생했습니다."));
+  channel.addEventListener("message", ({ data }) => {
+    if (active === session && typeof data === "string" && data.length <= maxMessageLength) appendMessage(data, false);
+  });
+}
+
+function appendMessage(message, mine) {
+  const item = document.createElement("li");
+  const sender = document.createElement("small");
+  sender.textContent = mine ? "나" : "상대 기기";
+  if (mine) item.className = "mine";
+  item.append(sender, document.createTextNode(message));
+  const list = $("messages");
+  list.append(item);
+  if (list.childElementCount > 80) list.firstElementChild.remove();
+  $("empty").hidden = true;
+  $("transcript").scrollTop = $("transcript").scrollHeight;
+}
+
+$("offer").addEventListener("click", async () => {
+  chooseRole("연결을 시작한 기기", "초대 코드를 만드는 중입니다.");
+  status("코드 준비 중");
+  let session;
+  try {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    session = newSession(Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join(""));
+    attachChannel(session, session.peer.createDataChannel("hub-test"));
+    const code = await localCode(session, await session.peer.createOffer());
+    if (active !== session) return;
+    showOutput("상대에게 보낼 초대 코드", code);
+    showInput("상대에게 받은 응답 코드", "응답 코드 적용");
+    $("step").textContent = "상대에게 초대 코드를 보내고, 받은 응답 코드를 여기에 붙여넣으세요.";
+    status("응답 코드 대기");
+  } catch (error) {
+    fail(session ?? null, error.message);
+  }
+});
+
+$("join").addEventListener("click", () => {
+  chooseRole("초대받은 기기", "상대 기기에서 만든 초대 코드를 붙여넣으세요.");
+  showInput("상대에게 받은 초대 코드", "응답 코드 만들기");
+  status("초대 코드 대기");
+  $("in-code").focus();
+});
+
+$("apply").addEventListener("click", async () => {
+  const initiating = active !== null;
+  let code;
+  try {
+    code = decodeCode($("in-code").value, initiating ? "answer" : "offer");
+    if (initiating && code.id !== active.id) throw new Error("이번 초대에 대한 응답 코드를 사용하세요.");
+  } catch (error) {
+    feedback(error.message, true);
+    return;
+  }
+
+  $("in-code").disabled = $("apply").disabled = true;
+  feedback();
+  let session = active;
+  try {
+    if (initiating) {
+      status("연결 확인 중");
+      $("step").textContent = "두 기기에서 통신 채널을 여는 중입니다.";
+      expectConnection(session);
+      await session.peer.setRemoteDescription({ type: code.type, sdp: code.sdp });
+      return;
+    }
+
+    session = newSession(code.id);
+    session.peer.addEventListener("datachannel", ({ channel }) => {
+      if (active !== session || session.channel || channel.label !== "hub-test") channel.close();
+      else attachChannel(session, channel);
+    });
+    status("코드 준비 중");
+    await session.peer.setRemoteDescription({ type: code.type, sdp: code.sdp });
+    const response = await localCode(session, await session.peer.createAnswer());
+    if (active !== session) return;
+    $("in-field").hidden = true;
+    $("in-code").value = "";
+    showOutput("상대에게 보낼 응답 코드", response);
+    $("step").textContent = "응답 코드를 돌려보내세요. 상대가 코드를 적용하면 연결됩니다.";
+    status("상대의 코드 적용 대기");
+    // 앱의 연결 타이머는 브라우저가 실제 연결을 시작한 뒤에만 켭니다.
+    session.peer.addEventListener("connectionstatechange", () => {
+      if (active === session && session.peer.connectionState === "connecting") expectConnection(session);
+    });
+    if (session.peer.connectionState === "connecting") expectConnection(session);
+  } catch (error) {
+    fail(session ?? null, error.message);
+  }
+});
+
+$("copy").addEventListener("click", async () => {
+  const code = $("out-code").value;
+  try {
+    await navigator.clipboard.writeText(code);
+    if ($("out-code").value === code) feedback("코드를 복사했습니다.");
+  } catch {
+    if ($("out-code").value !== code) return;
+    $("out-code").focus();
+    $("out-code").select();
+    feedback("선택된 코드를 브라우저의 복사 메뉴로 복사하세요.");
+  }
+});
+
+$("reset").addEventListener("click", () => {
+  reset();
+  $("offer").focus();
+});
+$("chat").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const message = $("message").value.trim();
+  const channel = active?.channel;
+  if (!message || message.length > maxMessageLength || channel?.readyState !== "open" || $("send").disabled) return;
+  const notice = $("send-feedback");
+  notice.hidden = true;
+  try {
+    if (channel.bufferedAmount > 65536) throw new Error();
+    channel.send(message);
+    appendMessage(message, true);
+    $("message").value = "";
+  } catch {
+    notice.textContent = "메시지를 보내지 못했습니다. 연결 상태를 확인한 뒤 다시 보내세요.";
+    notice.hidden = false;
+  }
+});
+
+window.addEventListener("pagehide", reset);
+if (!window.RTCPeerConnection) {
+  $("roles").hidden = true;
+  status("브라우저 미지원", "error");
+  feedback("WebRTC를 지원하는 최신 Chrome 또는 Edge에서 이 파일을 여세요.", true);
+}
+</script>
+</body>
+</html>
