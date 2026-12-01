@@ -1,4 +1,4 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Mini Workstation Hub</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="skills.css"><link rel="stylesheet" href="developer.css"><link rel="stylesheet" href="time-theme.css"></head><body>
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>Mini Workstation Hub</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="skills.css"><link rel="stylesheet" href="developer.css"><link rel="stylesheet" href="time-theme.css"><link rel="stylesheet" href="link.css"></head><body>
 <header>
  <img src="chick.webp" alt="">
  <div>
@@ -16,9 +16,10 @@
 </header>
 <main>
 <section id="macro" hidden>
- <div class="row section-label"><span>매크로 키패드</span><div><button id="developer-show">개발자 컨트롤</button> <button id="account-settings">계정 연결</button> <button id="macro-settings">설정</button> <button id="edit">이름 편집</button></div></div>
+ <div class="row section-label"><span>매크로 키패드</span><div><button id="link-open" aria-haspopup="dialog">기기 연결</button> <button id="developer-show">개발자 컨트롤</button> <button id="account-settings">계정 연결</button> <button id="macro-settings">설정</button> <button id="edit">이름 편집</button></div></div>
  <div class="project-bar"><label for="project-select">프로젝트</label><select id="project-select" aria-label="현재 프로젝트"><option value="">프로젝트 추가</option></select><button id="project-add" title="프로젝트 추가" aria-label="프로젝트 추가">＋</button><button id="project-settings" title="프로젝트 설정" aria-label="프로젝트 설정">설정</button></div>
  <p id="project-context" class="skill-project-hint"></p>
+ <div id="link-remote" class="link-remote" hidden><div class="row"><b id="link-remote-title">연결된 PC 리모컨</b><small>직접 연결 · 상대 PC가 허용한 명령</small></div><div id="link-remote-keys" class="link-remote-keys"></div><small id="link-remote-status" role="status" aria-live="polite"></small></div>
  <div id="keys" class="keys"></div>
  <div class="row skill-section-title"><b>프로젝트 스킬</b><button id="manage-skills">스킬 관리 ＋</button></div>
  <p id="skill-empty" class="empty">스킬 버튼에서 설치된 스킬을 골라 등록하세요.</p><div id="project-skill-keys" class="keys"></div>
@@ -186,6 +187,23 @@
   <div id="usage-claude-analysis" class="usage-claude"></div>
  </section>
  <div class="dev-dialog-actions"><button type="button" id="usage-dialog-accounts" hidden>AI 계정 연결</button><button type="button" id="usage-dialog-web">웹에서 자세히</button><button type="button" id="usage-dialog-refresh" class="dev-primary">새로고침</button></div>
+</dialog>
+<dialog id="link-dialog" class="link-dialog" aria-labelledby="link-title">
+ <div class="row"><div><small>DEVICE LINK</small><h2 id="link-title">기기 직접 연결</h2></div><button type="button" id="link-close" aria-label="기기 연결 화면 닫기">닫기</button></div>
+ <p class="link-lead">같은 네트워크의 휴대폰·PC 허브와 서버 없이 직접 연결합니다. 코드 두 개는 본인이 확인할 수 있는 통로로만 주고받으세요.</p>
+ <div class="row link-state"><b id="link-status" role="status" aria-live="polite">연결 대기</b><button type="button" id="link-reset" hidden>연결 끊기</button></div>
+ <p id="link-step" class="link-step">한 기기에서 연결을 시작하고, 다른 기기는 코드로 참여하세요.</p>
+ <div id="link-roles" class="segments"><button type="button" id="link-offer">연결 시작</button><button type="button" id="link-join">코드로 참여</button></div>
+ <div id="link-out-field" class="link-field" hidden><label id="link-out-label" for="link-out">상대에게 보낼 코드</label><textarea id="link-out" rows="4" readonly spellcheck="false"></textarea><button type="button" id="link-copy">코드 복사</button></div>
+ <div id="link-in-field" class="link-field" hidden><label id="link-in-label" for="link-in">상대에게 받은 코드</label><textarea id="link-in" rows="4" spellcheck="false" autocomplete="off" autocapitalize="off"></textarea><button type="button" id="link-apply" class="skill-primary">적용</button></div>
+ <div id="link-connected" hidden>
+  <div id="link-verify-row" class="link-verify" hidden><span>확인 번호</span><strong id="link-verify"></strong><small>두 기기에 같은 숫자가 보여야 합니다. 다르면 연결을 끊으세요.</small></div>
+  <p id="link-peer" class="link-step"></p>
+  <p id="link-role-note" class="link-step"></p>
+  <div class="link-actions"><button type="button" id="link-ask" hidden>상대 PC 조종 요청</button><button type="button" id="link-ping">연결 확인</button></div>
+ </div>
+ <p id="link-feedback" class="skill-status" role="status" aria-live="polite"></p>
+ <p class="link-note">원격 명령은 PC 잠금과 볼륨 음소거만 받습니다. 받는 PC에서 확인 창으로 허용해야 하고, 연결을 끊거나 매크로 창을 닫으면 허용도 끝납니다. 연결 내용은 저장하지 않습니다.</p>
 </dialog>
 <dialog id="editor"><label for="key-name">키 이름</label><input id="key-name" maxlength="24"><div class="row"><button id="cancel">취소</button><button id="apply">저장</button></div></dialog>
 <dialog id="skills-dialog" aria-labelledby="skills-title">

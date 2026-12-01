@@ -28,3 +28,7 @@ html.android .dev-card{min-height:88px}
 html.android dialog{width:min(96vw,620px);max-height:94svh}
 html.android #notice{bottom:calc(14px + env(safe-area-inset-bottom));font-size:13px;padding:8px 12px}
 html.android #history li{grid-template-columns:minmax(74px,22%) minmax(60px,18%) minmax(0,1fr);font-size:13px}
+/* 매크로 화면 위쪽 버튼 줄 · 기기 연결 버튼이 늘어 좁은 화면에서는 두 줄로 접습니다. */
+html.android #macro>.section-label>div{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+html.android .link-remote-keys button{min-height:46px;font-size:13.5px}
+html.android .link-field textarea{font-size:12px}

@@ -155,6 +155,7 @@ sequenceDiagram
 | macro | `macro-settings`, `account-settings` | 매크로 설정 · 계정 연결 대화상자 | 5 |
 | macro | `skills-*`, `skill-*`, `github-*`, `project-*`, `projects-open` | `ProjectSkills.Handle` 후 `skills-result` 회신 | 6, 7 |
 | macro | `developer-show` | 개발자 컨트롤 창 열기 | 11 |
+| macro | `link-open`, `link-ask`, `link-command`, `link-close`, `link-sent`, `link-copy` | `Hub.HandleLink`: 기기 직접 연결의 허용 확인·원격 명령·기록 | 5.4 |
 | home | `home` (시연 조명), `smart` (HA·영상 보관), `smart-settings` | 시연 상태 변경 / `SmartHome.Execute` / 설정 대화상자 | 9 |
 | log | `history-settings` | 공유 폴더 대화상자 | 10 |
 | dev | `developer-run`, `developer-choose`, `developer-result-open`, `developer-auto-branches`, `developer-cancel` | `DeveloperConsole.Handle` | 11 |
@@ -319,6 +320,48 @@ sequenceDiagram
 | 화면 설정 저장 | 키 이름은 네이티브가 아니라 WebView의 `localStorage`(`key-names`)에만 저장됩니다. WebView2 사용자 데이터 폴더(`WebView2/`)를 지우면 초기화됩니다. |
 | 수정 위치·영향 | 키 추가: `app.js definitions` + `Hub.MacroActions` + (실제 명령이면) `MacroCommands.Supported`와 `Execute`의 `case`. `tests/macro-ui.cjs`가 키 순서(인덱스)로 상태를 검사하므로 순서를 바꾸면 테스트도 수정합니다. |
 | 수정 후 확인 | `node tests/macro-ui.cjs` 통과, Windows에서 실제 키 실행 후 작업 기록에 결과 문구가 남는지. |
+
+### 5.4 기기 직접 연결 · 원격 명령
+
+매크로 화면의 **기기 연결** 버튼으로 같은 네트워크의 다른 허브와 WebRTC 데이터 통로를 만들고, 허용한 연결에서만 PC 잠금·볼륨 음소거를 받습니다. 사용법과 규칙은 [`docs/direct-connect/README.md`](../direct-connect/README.md)에 있습니다.
+
+| 핵심 파일·심볼 | 역할 |
+|---|---|
+| `ui/link.js` (`window.deviceLink`) | 초대·응답 코드 만들기와 검사(`encodeCode`/`decodeCode`, host 주소만 허용), 연결, 확인 번호(`verifyNumber`), 상대가 보낸 글자 검사(`parseFrame`), 리모컨 줄 표시. Windows·Android가 같은 파일을 씁니다. |
+| `RemoteControl` | PC 쪽 문지기. 세션별 허용 상태, 허용 목록(`Allowed`), 확인 창 한 번 제한, 1초 간격. WinForms 의존이 없어 단독으로 시험합니다. |
+| `Hub.HandleLink` | `link-*` 요청 처리. `link-ask`에서 확인 창(`MessageBox`, 기본 **아니요**)을 띄우고, `link-command`에서 `RemoteControl.Refusal`을 통과한 명령만 `MacroCommands.Execute`로 실행합니다. |
+| `RemoteLink` (Android) | 휴대폰 쪽 모양 검사. 휴대폰은 조종하는 쪽만 맡아 `link-ask`·`link-command`를 거절합니다. |
+
+```mermaid
+sequenceDiagram
+    participant P as 휴대폰 link.js
+    participant J as PC link.js
+    participant H as Hub.HandleLink
+    participant R as RemoteControl
+    P->>J: 통로 열림 (초대·응답 코드 교환 뒤)
+    J->>H: link-open {session}
+    H->>R: Open(session) · 허용 초기화
+    P->>J: {t:"ask"}
+    J->>H: link-ask {session, code, name}
+    H->>H: 확인 창 (확인 번호 표시, 기본 아니요)
+    H->>R: Decide(session, 허용 여부)
+    H-->>J: link-grant {session, ok}
+    J-->>P: {t:"grant", ok}
+    P->>J: {t:"cmd", id:"pc_lock", n}
+    J->>J: parseFrame · 허용 상태 · 목록 확인
+    J->>H: link-command {session, id, n}
+    H->>R: Refusal(session, id, 지금)
+    H->>H: MacroCommands.Execute(id)
+    H-->>J: link-result {session, n, ok, text}
+    J-->>P: {t:"done", n, ok, text}
+```
+
+| API·저장 연결 | 실제 내용 |
+|---|---|
+| 상태 전달 | `state.remote = {name, commands:[{id,label}]}`. PC는 허용 목록을, 휴대폰은 빈 목록을 보냅니다. 화면은 이 목록으로 "이 기기가 받아 줄 수 있는 명령"을 상대에게 알립니다. |
+| 저장 | 없음. 연결 코드·확인 번호·허용 상태는 메모리에만 있고 매크로 창을 닫거나 화면이 다시 준비(`ready`)되면 초기화됩니다. 작업 기록에 "기기 연결"·"원격 명령" 줄만 남습니다. |
+| 수정 위치·영향 | 명령 추가: `RemoteControl.Allowed`·`Names` + `ui/link.js`의 `REMOTE_LABELS` + Android `RemoteLink.names`. 대화상자를 띄우거나 파일·프로그램을 여는 명령은 넣지 않습니다. 상대가 보낸 글자를 `send('macro',…)`로 넘기지 않습니다. |
+| 수정 후 확인 | `node tests/link-ui.cjs`, `tests/test-remote.ps1`, Android `testDebugUnitTest`. 실기기 두 대로 확인 번호·확인 창·잠금까지 한 번 실행. |
 
 ## 6. S03 프로젝트 등록 · GitHub 로그인 · PC 간 공유
 

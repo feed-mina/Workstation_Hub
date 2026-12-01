@@ -71,6 +71,7 @@ function paint(state){
    }
    if(window.projectSkills)window.projectSkills.render(state.skills);
    if(window.projectConnections)window.projectConnections.render(state.skills);
+   if(window.deviceLink)window.deviceLink.paint(state);
  }
  if(key==='home'){
    if(window.smartHomeView)window.smartHomeView.render(state.smart);
@@ -159,7 +160,7 @@ function paintGpu(data){
 async function boot(){
  if(!Object.hasOwn(panels,key))return;
  $('title').textContent=panels[key];$('badge').textContent={pc:'실제 측정',home:'기기 시연',macro:'PC 명령',log:'이 PC',dev:'개발 도구',widgets:'이 PC'}[key];$(key).hidden=false;
- if(key==='macro'){await loadScript('icons.js');await loadScript('skill-descriptions.ko.js');await loadScript('skills.js');await loadScript('projects.js');setupKeys();window.projectSkills.setup();window.projectConnections.setup();$('developer-show').onclick=()=>send('developer-show');}
+ if(key==='macro'){await loadScript('icons.js');await loadScript('skill-descriptions.ko.js');await loadScript('skills.js');await loadScript('projects.js');await loadScript('link.js');setupKeys();window.projectSkills.setup();window.projectConnections.setup();window.deviceLink.setup(send);$('developer-show').onclick=()=>send('developer-show');}
  if(key==='pc')await loadScript('vendor/d3.min.js');
  if(key==='dev'||key==='widgets'){await loadScript('developer.js');window.developerView.setup(key,send);}
  if(key==='home'){await loadScript('smart-home.js');setupHome();await loadScript('room.js');$('badge').textContent='방별 연결';}
@@ -182,6 +183,7 @@ async function boot(){
      if(data.view==='project-settings'&&!$('project-settings-dialog').open)$('project-settings').click();
    }
    if(key==='dev'||key==='widgets')window.developerView.receive(data);
+   if(key==='macro'&&typeof data.kind==='string'&&data.kind.startsWith('link-'))window.deviceLink.receive(data);
    if(data.kind==='skills-result'&&key==='macro'){window.projectSkills.result(data.action);window.projectConnections.result(data.action);}
  });
  send('ready');
