@@ -1,7 +1,7 @@
 /* 기기 직접 연결 대화상자와 매크로 화면의 리모컨 줄 */
 .link-dialog h2{font-size:15px;margin:0;line-height:1.35}
-.link-dialog .row small{color:var(--lime);font-size:9px;letter-spacing:.14em}
 .link-lead,.link-step{font-size:12px;color:var(--muted);margin:8px 0}
+.link-step:empty{display:none}
 .link-state{margin-top:10px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#153a30}
 .link-state b{font-size:13px}
 #link-status[data-state=open]{color:var(--lime)}
@@ -11,11 +11,20 @@
 .link-field textarea{font:11px/1.45 Consolas,"Cascadia Mono",monospace;word-break:break-all;min-height:74px}
 .link-field button{justify-self:start}
 .link-field .skill-primary{justify-self:stretch}
-.link-verify{display:grid;gap:2px;justify-items:center;margin:10px 0;padding:10px;border:1px solid #8cb175;border-radius:10px;background:#10352b;text-align:center}
-.link-verify span{font-size:11px;color:var(--muted)}
-.link-verify strong{font-size:26px;letter-spacing:.12em;color:#fff4c6}
+#link-verify{font-size:20px;letter-spacing:.12em;color:#fff4c6;white-space:nowrap}
+#link-verify:not([hidden])+span{display:block}
 .link-actions{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
 #link-feedback[data-error=true]{color:#ffb4a2}
+.link-diagnostics{margin-top:12px;padding:10px;border:1px solid var(--line);border-radius:10px}
+.link-diagnostics h3{margin:0 0 8px;font-size:13px}
+.link-checks{margin:0;font-size:12px}
+.link-checks>div{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px;padding:6px 0;border-top:1px solid var(--line)}
+.link-checks dt{color:var(--muted)}
+.link-checks dd{margin:0;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+.link-checks [data-state=ok]{color:var(--lime)}
+.link-checks [data-state=error]{color:#ffb4a2}
+.link-dialog [hidden]{display:none}
+#link-next:not([hidden]){margin-top:4px}
 .link-remote{background:#153a30;border:1px solid #8cb175;border-radius:10px;padding:9px 10px;margin-bottom:10px}
 .link-remote .row b{font-size:12px}
 .link-remote-keys{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 4px}
