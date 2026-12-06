@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시간대 테마 가이드 · Mini Workstation Hub</title>
+<meta name="description" content="Mini Workstation Hub 여섯 창 프로토타입을 시간 버튼으로 원하는 시간대에 맞춰 보고, 모션 A·B 버전을 바꿔 비교하는 가이드.">
+<style>
+:root {
+  --bg: #0b1a17; --panel: #12302a; --panel-2: #183a32; --line: #2f5447; --ink: #f5f2de; --muted: #a9c3b3; --lime: #b8f392; --sun: #ffd46b;
+  --tint: #3f8f7a;
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 "Segoe UI", "Malgun Gothic", sans-serif; }
+.wrap { max-width: 1440px; margin: 0 auto; padding: 22px 20px 48px; }
+header { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 16px; }
+header small { display: block; font-size: 10px; letter-spacing: .2em; font-weight: 700; color: var(--lime); }
+h1 { margin: 2px 0 4px; font-size: 24px; letter-spacing: -.03em; }
+header p { margin: 0; color: var(--muted); max-width: 70ch; }
+.now { text-align: right; }
+.now b { display: block; font-size: 30px; letter-spacing: -.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+.now span { color: var(--muted); font-size: 12px; }
+
+.controls { position: sticky; top: 0; z-index: 3; background: color-mix(in oklab, var(--bg) 88%, transparent); backdrop-filter: blur(8px); padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.times { display: grid; grid-template-columns: repeat(13, minmax(0, 1fr)); gap: 6px; }
+.times button { position: relative; font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 4px 8px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 2px; overflow: hidden; transition: transform .15s, border-color .2s, background-color .2s; }
+.times button::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--sw, var(--line)); }
+.times button .e { font-size: 18px; line-height: 1.2; }
+.times button .h { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.times button:hover { transform: translateY(-2px); border-color: color-mix(in oklab, var(--line), white 25%); }
+.times button[aria-pressed="true"] { background: var(--panel-2); border-color: var(--lime); box-shadow: 0 6px 18px -10px var(--lime); }
+.times button[aria-pressed="true"] .h { color: var(--lime); }
+.times button.real .e { font-size: 15px; }
+.times button:focus-visible, .row button:focus-visible, input:focus-visible { outline: 2px solid var(--sun); outline-offset: 2px; }
+
+.row { display: flex; align-items: center; gap: 14px; margin-top: 10px; flex-wrap: wrap; }
+.row label { color: var(--muted); font-size: 12px; }
+.slider { flex: 1 1 320px; display: flex; align-items: center; gap: 10px; }
+.slider input { flex: 1; accent-color: var(--lime); }
+.slider output { min-width: 46px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.seg button { font: inherit; font-size: 12px; color: var(--muted); background: transparent; border: 0; padding: 6px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--panel-2); color: var(--ink); }
+.play { font: inherit; font-size: 12px; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 6px 12px; cursor: pointer; }
+.play[aria-pressed="true"] { border-color: var(--sun); color: var(--sun); }
+
+.stage { position: relative; width: 100%; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #0b1a17; box-shadow: 0 30px 60px -30px #000; }
+.stage iframe { position: absolute; left: 0; top: 0; width: 1360px; height: 760px; border: 0; transform-origin: 0 0; }
+.caption { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 8px; color: var(--muted); font-size: 12px; }
+.caption a { color: var(--lime); }
+
+section.notes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.note { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.note h2 { margin: 0 0 8px; font-size: 14px; }
+.note p, .note li { color: var(--muted); font-size: 13px; }
+.note ul { margin: 0; padding-left: 18px; }
+.note p { margin: 0 0 6px; }
+.note b { color: var(--ink); font-weight: 600; }
+.gifs { margin-top: 22px; display: grid; gap: 14px; }
+.gifs figure { margin: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.gifs img { display: block; width: 100%; height: auto; border-radius: 8px; }
+.gifs figcaption { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.gifs figure[hidden] { display: none; }
+
+@media (max-width: 900px) {
+  .times { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  section.notes { grid-template-columns: 1fr; }
+  .now { text-align: left; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 16px 16px 40px; }
+  .times { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <small>MINA DESK · 프로토타입 가이드</small>
+      <h1>시간대 테마 미리보기</h1>
+      <p>시간 버튼을 누르면 아래 여섯 창이 그 시간대의 모습으로 바뀝니다. 지금 시각에서 고른 시각까지 하루가 앞으로 흘러가듯 넘어갑니다. 실제 허브에는 이 버튼이 없고, PC 시계를 따라 저절로 바뀝니다.</p>
+    </div>
+    <div class="now"><b id="shown">--:--</b><span id="shown-note">보고 있는 시각</span></div>
+  </header>
+
+  <div class="controls" role="group" aria-label="미리보기 조절">
+    <div class="times" id="times"></div>
+    <div class="row">
+      <div class="slider"><label for="hour">세밀하게</label><input type="range" id="hour" min="0" max="23.75" step="0.25" value="0"><output id="hour-out" for="hour">00:00</output></div>
+      <div class="seg" role="group" aria-label="모션 버전">
+        <button type="button" id="m-soft" aria-pressed="true">A · 약하게</button>
+        <button type="button" id="m-more" aria-pressed="false">B · 약간</button>
+      </div>
+      <button type="button" class="play" id="play" aria-pressed="false">▶ 하루 자동 재생</button>
+    </div>
+  </div>
+
+  <div class="stage" id="stage"><iframe id="hub" src="index.html?embed=1" title="Mini Workstation Hub 여섯 창 프로토타입"></iframe></div>
+  <p class="caption"><span>프로토타입 단독 화면: <a href="index.html" target="_blank" rel="noopener">index.html</a> (오른쪽 아래에서 모션 A·B 전환)</span><span>← → 키로 이전·다음 시간대</span></p>
+
+  <section class="notes">
+    <div class="note">
+      <h2>무엇이 바뀌나</h2>
+      <ul>
+        <li><b>기본 녹색은 그대로</b>, 아침엔 금빛·밤엔 푸른빛이 창 안쪽에 아주 옅게(약 3~6%) 섞입니다.</li>
+        <li>제목 표시줄과 테두리는 조금 더 물듭니다. 크림색 버튼과 글자색은 그대로입니다.</li>
+        <li>기준점 사이는 천천히 이어져서 어느 순간에도 색이 확 바뀌지 않습니다.</li>
+      </ul>
+    </div>
+    <div class="note">
+      <h2>모션 A · B</h2>
+      <p><b>A · 약하게</b>: 색만 16초 주기로 숨 쉬듯 진해졌다 옅어집니다.</p>
+      <p><b>B · 약간</b>: 모든 창을 가로지르는 느린 빛 한 줄기, 테두리를 도는 옅은 빛, 천천히 떠오르는 작은 빛 입자. 밤에는 제목 표시줄에 별빛이 깜빡입니다.</p>
+    </div>
+    <div class="note">
+      <h2>제목 표시줄</h2>
+      <ul>
+        <li><b>매크로 패드</b>만 <b>· Mini Workstation Hub</b>를 유지합니다.</li>
+        <li>나머지 다섯 창은 <b>시간대 이모지 + 예상 날씨 이모지 + 기온</b>을 보여 줍니다(Open-Meteo 서울 예보).</li>
+        <li>왼쪽 점은 낮엔 해, 저녁에 서서히 초승달로 바뀝니다.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="gifs" aria-label="비교 GIF">
+    <figure id="gif-day" hidden><img src="time-theme-compare-day.gif" alt="A와 B 버전의 하루 24시간 색 변화 비교"><figcaption>하루 24시간 색 변화 비교 · 왼쪽 A 약하게, 오른쪽 B 약간</figcaption></figure>
+    <figure id="gif-motion" hidden><img src="time-theme-compare-motion.gif" alt="21시 30분의 A와 B 버전 움직임 비교"><figcaption>움직임 확대 비교 (21:30, 실제 속도)</figcaption></figure>
+  </section>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const fmt = h => pad(Math.floor(h) % 24) + ":" + pad(Math.round((h % 1) * 60) % 60);
+// 프로토타입(index.html)의 기준점과 같은 표: 시각, 시간대 이모지, 이 시각에 섞이는 색
+const SLOTS = [
+  [5, "🌄", "#c98aa0"], [7, "🌅", "#ffcf7a"], [9, "🌞", "#ffe9b0"], [11, "☀️", "#dff5c8"], [13, "🔆", "#fff1b0"], [15, "🌻", "#ffd3a0"],
+  [17, "🌇", "#ff9f6a"], [19, "🌆", "#d07aa8"], [21, "🌃", "#7f8cff"], [23, "🌙", "#4fb8d8"], [1, "🌌", "#6f6fd8"], [3, "🌠", "#3f8f7a"]
+];
+const frame = $("hub"), stage = $("stage");
+let shown = null;          // null = 실제 시각
+let motion = "soft";
+let timer = null;
+
+// 버튼: 실제 시각 + 12개 시간대
+const buttons = [];
+function makeButton(label, emoji, hour, sw) {
+  const b = document.createElement("button");
+  b.type = "button"; b.setAttribute("aria-pressed", "false");
+  if (sw) b.style.setProperty("--sw", "linear-gradient(90deg, #102f28, color-mix(in oklab, #102f28, " + sw + " 70%))");
+  const e = document.createElement("span"); e.className = "e"; e.textContent = emoji;
+  const h = document.createElement("span"); h.className = "h"; h.textContent = label;
+  b.append(e, h);
+  b.addEventListener("click", () => { stopPlay(); go(hour); });
+  $("times").append(b);
+  buttons.push({ b, hour });
+  return b;
+}
+makeButton("지금", "🕒", "now").classList.add("real");
+SLOTS.forEach(([h, e, c]) => makeButton(pad(h) + ":00", e, h, c));
+
+function send(msg) { frame.contentWindow && frame.contentWindow.postMessage(Object.assign({ type: "hub-time" }, msg), "*"); }
+function realHour() { const d = new Date(); return d.getHours() + d.getMinutes() / 60; }
+function go(hour, instant) {
+  shown = hour === "now" ? null : hour;
+  send({ hour, instant: !!instant, motion });
+  render();
+}
+function render() {
+  const h = shown === null ? realHour() : shown;
+  $("shown").textContent = fmt(h);
+  $("shown-note").textContent = shown === null ? "PC의 지금 시각" : "미리 보는 시각";
+  $("hour").value = String(Math.round(h * 4) / 4);
+  $("hour-out").textContent = fmt(h);
+  buttons.forEach(({ b, hour }) => b.setAttribute("aria-pressed", String(hour === "now" ? shown === null : shown === hour)));
+}
+$("hour").addEventListener("input", e => { stopPlay(); go(parseFloat(e.target.value), true); });
+
+function setMotion(m) {
+  motion = m;
+  $("m-soft").setAttribute("aria-pressed", String(m === "soft"));
+  $("m-more").setAttribute("aria-pressed", String(m === "more"));
+  send({ motion: m });
+}
+$("m-soft").addEventListener("click", () => setMotion("soft"));
+$("m-more").addEventListener("click", () => setMotion("more"));
+
+// 하루 자동 재생: 기준 시각을 3초마다 하나씩 넘김
+function stopPlay() { clearInterval(timer); timer = null; $("play").setAttribute("aria-pressed", "false"); $("play").textContent = "▶ 하루 자동 재생"; }
+function step(dir) {
+  const cur = shown === null ? realHour() : shown;
+  const order = SLOTS.map(s => s[0]);
+  const idx = order.reduce((best, h, i) => { const d = ((cur - h) % 24 + 24) % 24; return d < best.d ? { d, i } : best; }, { d: 99, i: 0 }).i;
+  const exact = shown !== null && order[idx] === shown;
+  const next = dir > 0 ? order[(idx + 1) % 12] : order[(exact ? idx + 11 : idx) % 12];
+  go(next);
+}
+$("play").addEventListener("click", () => {
+  if (timer) { stopPlay(); return; }
+  $("play").setAttribute("aria-pressed", "true"); $("play").textContent = "■ 자동 재생 멈춤";
+  step(1); timer = setInterval(() => step(1), 3000);
+});
+addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "ArrowRight") { stopPlay(); step(1); }
+  if (e.key === "ArrowLeft") { stopPlay(); step(-1); }
+});
+
+// iframe을 1360×760 그대로 두고 화면 폭에 맞게 축소
+function fit() {
+  const s = stage.clientWidth / 1360;
+  frame.style.transform = "scale(" + s + ")";
+  stage.style.height = Math.round(760 * s) + "px";
+}
+new ResizeObserver(fit).observe(stage); fit();
+// 프로토타입이 준비되면 현재 선택을 다시 보냄
+addEventListener("message", e => { if (e.data && e.data.type === "hub-time-ready") send({ hour: shown === null ? "now" : shown, instant: true, motion }); });
+setInterval(() => { if (shown === null) render(); }, 15000);
+render();
+
+// 비교 GIF는 파일이 있을 때만 보여 줌
+["gif-day", "gif-motion"].forEach(id => {
+  const fig = $(id), img = fig.querySelector("img");
+  img.addEventListener("load", () => { fig.hidden = false; });
+});
+</script>
+</body>
+</html>
