@@ -40,15 +40,18 @@ function network(){
   async createAnswer(){return {type:'answer',sdp:this.sdp()};}
   async setLocalDescription(description){this.localDescription=description;setImmediate(()=>{this.iceGatheringState='complete';this.emit('icegatheringstatechange');});}
   async setRemoteDescription(description){
-   this.remoteDescription=description;const other=peers.get(/a=x-token:(\S+)/.exec(description.sdp)[1]);
-   if(description.type!=='answer')return;
+   if(description.type!=='answer'){this.remoteDescription=description;return;}
+   const other=peers.get(/a=x-token:(\S+)/.exec(description.sdp)[1]);
    const mine=this.channel,theirs=new Channel(mine.label);mine.other=theirs;theirs.other=mine;other.channel=theirs;
-   setImmediate(()=>{
+   await new Promise(resolve=>setImmediate(()=>{
     other.emit('datachannel',{channel:theirs});
     for(const peer of [this,other]){peer.connectionState='connected';}
     mine.readyState=theirs.readyState='open';mine.emit('open');theirs.emit('open');
+    // 실제 브라우저처럼 통로가 열린 뒤에 답변 SDP 속성이 공개될 수 있습니다.
+    this.remoteDescription=description;
     this.emit('connectionstatechange');other.emit('connectionstatechange');
-   });
+    resolve();
+   }));
   }
   async getStats(){return new Map();}
   close(){this.connectionState='closed';if(this.channel)this.channel.close();}
@@ -56,11 +59,11 @@ function network(){
  Peer.all=all;
  return Peer;
 }
-function screen(Peer,remote){
+function screen(Peer,remote,timers={setTimeout,clearTimeout}){
  const elements=new Map(),posted=[];
  const get=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
  const window={RTCPeerConnection:Peer,addEventListener(){}};
- const context=vm.createContext({window,document:{getElementById:get,createElement:tag=>new Element(tag)},RTCPeerConnection:Peer,crypto:globalThis.crypto,TextEncoder,TextDecoder,btoa,atob,AbortController,setTimeout,clearTimeout,console});
+ const context=vm.createContext({window,document:{getElementById:get,createElement:tag=>new Element(tag)},RTCPeerConnection:Peer,crypto:globalThis.crypto,TextEncoder,TextDecoder,btoa,atob,AbortController,...timers,console});
  vm.runInContext(source,context);
  window.deviceLink.setup((type,detail={})=>posted.push({type,...detail}));
  window.deviceLink.paint({remote});
@@ -74,6 +77,10 @@ async function connect(Peer,first,second){
  second.click('link-join');second.get('link-in').value=invite;second.click('link-apply');await flush();
  const answer=second.get('link-out').value;assert.ok(answer.startsWith('WSH1.')&&answer!==invite,'the joining device shows an answer code');
  first.get('link-in').value=answer;first.click('link-apply');await flush(12);
+ const hasNumbers=()=>first.get('link-verify').textContent&&second.get('link-verify').textContent;
+ const deadline=Date.now()+1000;
+ while(!hasNumbers()&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,5));
+ assert.ok(hasNumbers(),'both devices have finished computing their verification numbers');
  return {invite,answer};
 }
 
@@ -115,10 +122,14 @@ async function connect(Peer,first,second){
   assert.equal(pc.get('link-status').textContent,'직접 연결됨');assert.equal(phone.get('link-status').textContent,'직접 연결됨');
   assert.match(pc.get('link-verify').textContent,/^\d{3} \d{3}$/);assert.equal(pc.get('link-verify').textContent,phone.get('link-verify').textContent,'both screens show the same verification number');
   assert.equal(pc.get('link-out').value,'','codes are cleared once connected');
+  assert.match(pc.get('link-diag-code').textContent,/적용 완료/);
+  assert.match(phone.get('link-diag-transport').textContent,/기기 정보 수신/);
+  assert.match(phone.get('link-diag-verify').textContent,/6자리 비교/);
   assert.equal(phone.get('link-peer').textContent,'DESK-PC 연결됨');assert.equal(pc.get('link-peer').textContent,'Pixel 9 연결됨');
   assert.equal(phone.get('link-ask').hidden,false,'the phone can ask a PC that offers commands');
   assert.equal(pc.get('link-ask').hidden,true,'the PC cannot ask a phone that offers none');
   assert.equal(phone.get('link-remote').hidden,true,'no remote keys before the PC allows');
+  assert.equal(phone.get('link-dialog-remote-keys').hidden,true);
 
   // 허용 전에 온 명령: 본체로 넘기지 않고 거절합니다.
   // PC 쪽 통로에 글자를 직접 넣어 "변조된 상대"를 흉내 냅니다. 돌려준 값은 그 글자 때문에 PC 본체로 넘어간 요청입니다.
@@ -133,13 +144,17 @@ async function connect(Peer,first,second){
   const ask=pc.last('link-ask');
   assert.deepEqual(plain(ask),{type:'link-ask',session,code:pc.get('link-verify').textContent.replace(' ',''),name:'Pixel 9'});
   assert.equal(phone.get('link-ask').disabled,true);
+  assert.match(pc.get('link-diag-permission').textContent,/허용 창에서 선택 대기/);
   pcSide.emit('message',{data:JSON.stringify({t:'ask'})});await flush();
   assert.equal(pc.posted.filter(item=>item.type==='link-ask').length,1,'a second ask in the same connection does not raise another prompt');
   pc.link.receive({kind:'link-grant',session:'f'.repeat(32),ok:true});await flush();
   assert.equal(phone.get('link-remote').hidden,true,'a grant for another connection is ignored');
   pc.link.receive({kind:'link-grant',session,ok:true});await flush();
   assert.equal(phone.get('link-remote').hidden,false,'remote keys appear after the PC user allows');
-  assert.equal(phone.get('link-ask').hidden,true);assert.match(phone.get('link-role-note').textContent,/리모컨에서 명령/);
+  assert.match(pc.get('link-diag-permission').textContent,/이 PC에서 허용함/);
+  assert.match(phone.get('link-diag-permission').textContent,/상대 PC가 허용함/);
+  assert.equal(phone.get('link-dialog-remote-keys').hidden,false);
+  assert.equal(phone.get('link-ask').hidden,true);
   const keys=phone.get('link-remote-keys').children;
   assert.deepEqual(plain(keys.map(key=>[key.dataset.remote,key.textContent])),[['pc_lock','PC 잠금'],['volume_mute','PC 볼륨 음소거']],'key names come from the phone, not from the peer');
 
@@ -149,10 +164,14 @@ async function connect(Peer,first,second){
   assert.deepEqual(plain(request),{type:'link-command',session,id:'pc_lock',n:request.n});
   assert.equal(pc.posted.some(item=>item.type==='macro'),false,'peer requests never use the ordinary macro route');
   assert.equal(phone.get('link-remote-keys').children[0].disabled,true,'keys wait for the answer');
+  assert.match(pc.get('link-diag-command').textContent,/PC에서 처리 중/);
+  assert.match(phone.get('link-diag-command').textContent,/PC 응답 대기/);
   pcSide.emit('message',{data:JSON.stringify({t:'cmd',id:'volume_mute',n:99})});await flush();
   assert.equal(pc.posted.filter(item=>item.type==='link-command').length,1,'one command at a time');
   pc.link.receive({kind:'link-result',session,n:request.n,ok:true,text:'PC 잠금 · 요청됨'});await flush();
   assert.equal(phone.get('link-remote-status').textContent,'PC 잠금 · 요청됨');
+  assert.match(pc.get('link-diag-command').textContent,/성공 · 결과 전송/);
+  assert.match(phone.get('link-diag-command').textContent,/성공 · PC 잠금 · 요청됨/);
   assert.deepEqual(plain(phone.last('link-sent')),{type:'link-sent',id:'pc_lock'});
   assert.equal(phone.get('link-remote-keys').children[0].disabled,false);
 
@@ -164,12 +183,15 @@ async function connect(Peer,first,second){
   // 연결 확인(왕복).
   phone.click('link-ping');await flush();
   assert.match(phone.get('link-feedback').textContent,/ms 만에 응답/);
+  assert.match(phone.get('link-diag-ping').textContent,/응답 받음/);
 
   // 끊으면 양쪽 본체에 종료가 전해지고, 이전 초대 코드는 다시 쓸 수 없습니다.
   phone.click('link-reset');await flush();
   assert.deepEqual(plain(phone.last('link-close')),{type:'link-close',session});
   assert.deepEqual(plain(pc.last('link-close')),{type:'link-close',session});
   assert.equal(pc.get('link-status').textContent,'연결 종료');
+  assert.equal(pc.get('link-verify').textContent,'');
+  assert.match(pc.get('link-diag-permission').textContent,/권한 해제/);
   assert.equal(phone.get('link-remote').hidden,true);
   const before=pc.posted.length;pc.link.receive({kind:'link-grant',session,ok:true});pc.link.receive({kind:'link-result',session,n:1,ok:true,text:'late'});
   assert.equal(pc.posted.length,before,'answers for a closed connection are dropped');
@@ -180,6 +202,7 @@ async function connect(Peer,first,second){
   pc.click('link-reset');pc.click('link-offer');await flush();
   pc.get('link-in').value=stale;pc.click('link-apply');await flush();
   assert.equal(pc.get('link-feedback').textContent,'이번 초대에 대한 응답 코드를 사용하세요.');
+  assert.match(pc.get('link-next').textContent,/지금 화면의 초대 코드/);
   console.log('PASS link remote control: matching verification numbers, no command before approval, one prompt per connection, allow-list and shape guard, result round trip, close notice, stale answer rejected');
  }
 
@@ -200,7 +223,65 @@ async function connect(Peer,first,second){
   const Peer=network(),first=screen(Peer,phoneRemote),second=screen(Peer,{name:'Galaxy',commands:[]});
   await connect(Peer,first,second);
   assert.equal(first.get('link-ask').hidden,true);assert.equal(second.get('link-ask').hidden,true);
-  assert.match(first.get('link-role-note').textContent,/원격 명령을 받지 않습니다/);
+  assert.match(first.get('link-diag-permission').textContent,/원격 조종을 지원하지 않음/);
   console.log('PASS link refusal and phone-to-phone: refusal hides remote keys and blocks re-prompting, phones offer no commands');
+ }
+
+ // 응답이 늦거나 연결이 끊긴 경우의 안내와 새 연결에 남는 상태를 확인합니다.
+ {
+  const pending=new Map();
+  const timers={
+   setTimeout(callback,delay){const handle={};pending.set(handle,{callback,delay});return handle;},
+   clearTimeout(handle){pending.delete(handle);}
+  };
+  const expire=delay=>{
+   const match=[...pending].find(([,timer])=>timer.delay===delay);
+   assert.ok(match,'expected a '+delay+'ms timer');
+   pending.delete(match[0]);match[1].callback();
+  };
+  const Peer=network(),pc=screen(Peer,pcRemote,timers),phone=screen(Peer,phoneRemote,timers);
+  await connect(Peer,pc,phone);
+  const session=pc.last('link-open').session;
+  phone.click('link-ask');await flush();expire(30000);
+  assert.match(phone.get('link-diag-permission').textContent,/응답 지연/);
+  assert.match(phone.get('link-next').textContent,/허용 창/);
+  assert.equal(phone.get('link-ask').disabled,true);
+  pc.link.receive({kind:'link-grant',session,ok:true});await flush();
+  assert.match(phone.get('link-diag-permission').textContent,/허용함/);
+
+  phone.get('link-dialog-remote-keys').children[1].onclick();await flush();
+  const old=pc.last('link-command');expire(8000);
+  assert.match(phone.get('link-diag-command').textContent,/8초 동안 응답 없음/);
+  assert.match(phone.get('link-next').textContent,/실행됐는지 확인/);
+  pc.link.receive({kind:'link-result',session,n:old.n,ok:true,text:'늦은 응답'});await flush();
+  assert.match(phone.get('link-diag-command').textContent,/8초 동안 응답 없음/);
+  phone.get('link-dialog-remote-keys').children[1].onclick();await flush();
+  const current=pc.last('link-command');
+  pc.link.receive({kind:'link-result',session,n:old.n,ok:true,text:'다른 요청의 응답'});await flush();
+  assert.match(pc.get('link-diag-command').textContent,/PC에서 처리 중/);
+  pc.link.receive({kind:'link-result',session,n:current.n,ok:false,text:'실행 실패 · 볼륨 장치 없음'});await flush();
+  assert.match(phone.get('link-diag-command').textContent,/볼륨 장치 없음/);
+
+  const pcChannel=Peer.all[0].channel;
+  const send=pcChannel.send.bind(pcChannel);
+  pcChannel.send=text=>{if(JSON.parse(text).t!=='pong')send(text);};
+  phone.click('link-ping');await flush();expire(5000);
+  assert.match(phone.get('link-diag-ping').textContent,/5초 동안 응답 없음/);
+  pcChannel.send=send;
+  phone.click('link-ping');await flush();
+  assert.match(phone.get('link-diag-ping').textContent,/응답 받음/);
+
+  const phonePeer=Peer.all[1];
+  phonePeer.connectionState='disconnected';phonePeer.emit('connectionstatechange');
+  assert.equal(phone.get('link-ping').disabled,true);
+  assert.equal(phone.get('link-dialog-remote-keys').children[1].disabled,true);
+  phonePeer.connectionState='connected';phonePeer.emit('connectionstatechange');
+  assert.equal(phone.get('link-ping').disabled,false);
+  phonePeer.connectionState='failed';phonePeer.emit('connectionstatechange');
+  assert.match(phone.get('link-next').textContent,/게스트 Wi-Fi.*방화벽/);
+  assert.match(phone.get('link-diag-permission').textContent,/권한 해제/);
+  phone.click('link-offer');await flush();
+  assert.equal(phone.get('link-diag-command').textContent,'실행 전');
+  console.log('PASS link diagnostics: delayed approval, matching command replies, reply and ping timeouts, recovery, cleared permission, and retry');
  }
 })().catch(error=>{console.error(error);process.exit(1);});
