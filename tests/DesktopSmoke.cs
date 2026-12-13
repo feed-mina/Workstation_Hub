@@ -19,12 +19,25 @@ class DesktopSmoke {
     static void Check(bool b,string name){if(!b)throw new Exception(name);passed.Add(name);Report();}
     static void Report(){File.WriteAllLines(result,passed.ToArray());}
     static async Task Wait(Func<bool> pred,string name,int seconds=32){var watch=Stopwatch.StartNew();while(!pred()){if(watch.Elapsed.TotalSeconds>seconds)throw new TimeoutException(name+" · "+String.Join(" / ",hub.Windows.Select(p=>p.Key+":"+String.Join(",",p.Value.Controls.OfType<Label>().Select(l=>l.Text)))));await Task.Delay(100);}}
-    static async Task<string> Js(string key,string script){return await hub.Windows[key].Browser.CoreWebView2.ExecuteScriptAsync(script);}
-    static async Task Dom(string key,string test,string name,int seconds=8){var clock=Stopwatch.StartNew();while(await Js(key,test)!="true"){if(clock.Elapsed.TotalSeconds>seconds)throw new Exception(name+" · "+await Js(key,"document.body.innerText.slice(0,190)"));await Task.Delay(100);}Check(true,name);}
-    static async Task Capture(string key,string name){using(var s=File.Create(Path.Combine(shots,name+".png")))await hub.Windows[key].Browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,s);}
-    static async Task<Rectangle> CheckWindow(string key){
+    static async Task<DeskWindow> Pick(string key){
+        var previous=hub.Windows.Values.FirstOrDefault();
+        hub.PanelItems[key].PerformClick();
+        await Wait(()=>hub.Windows.ContainsKey(key)&&hub.Windows[key].Ready,key+" selected from tray",50);
         var window=hub.Windows[key];
-        var peers=hub.Windows.Where(p=>p.Key!=key).ToDictionary(p=>p.Key,p=>p.Value.Bounds);
+        Check(hub.Windows.Count==1&&window.Visible&&window.ShowInTaskbar&&window.MinimizeBox&&window.MaximizeBox&&GetWindow(window.Handle,4)==IntPtr.Zero,key+" is the only taskbar panel");
+        Check(hub.PanelItems.Where(pair=>pair.Value.Checked).Select(pair=>pair.Key).SequenceEqual(new[]{key}),key+" is the only checked tray entry");
+        if(previous!=null&&previous.Key!=key)Check(previous.IsDisposed,"previous panel disposed on switch to "+key);
+        return window;
+    }
+    static async Task<string> Js(string key,string script){
+        DeskWindow window;
+        if(!hub.Windows.TryGetValue(key,out window))window=await Pick(key);
+        return await window.Browser.CoreWebView2.ExecuteScriptAsync(script);
+    }
+    static async Task Dom(string key,string test,string name,int seconds=8){var clock=Stopwatch.StartNew();while(await Js(key,test)!="true"){if(clock.Elapsed.TotalSeconds>seconds)throw new Exception(name+" · "+await Js(key,"document.body.innerText.slice(0,190)"));await Task.Delay(100);}Check(true,name);}
+    static async Task Capture(string key,string name){var window=await Pick(key);using(var s=File.Create(Path.Combine(shots,name+".png")))await window.Browser.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,s);}
+    static async Task<Rectangle> CheckWindow(string key){
+        var window=await Pick(key);
         var area=Screen.FromControl(window).WorkingArea;
         var start=window.Bounds;
         int dx=start.Right+10<=area.Right ? 10 : -10;
@@ -35,7 +48,7 @@ class DesktopSmoke {
         Check(moved.Location!=start.Location,key+" moved independently");
         SendMessage(window.Handle,0x112,(IntPtr)0xF020,IntPtr.Zero);
         await Wait(()=>IsIconic(window.Handle),key+" minimize");
-        Check(hub.Config.Panels[key].Enabled&&hub.Toggles[key].Checked,key+" minimize keeps feature on");
+        Check(hub.PanelItems[key].Checked,key+" minimize keeps tray selection");
         if(key=="pc"){
             string before=await Js(key,"chartHistory.at(-1).time");
             await Task.Delay(1800);
@@ -43,14 +56,24 @@ class DesktopSmoke {
         }
         SendMessage(window.Handle,0x112,(IntPtr)0xF120,IntPtr.Zero);
         await Wait(()=>!IsIconic(window.Handle)&&window.Bounds==moved,key+" native restore");
-        Check(peers.All(p=>!IsIconic(hub.Windows[p.Key].Handle)&&hub.Windows[p.Key].Bounds==p.Value),key+" preserves other window bounds and states");
         return moved;
     }
+    static async Task CheckTray(){
+        Check(hub.Windows.Count==0&&hub.Tray.Visible&&hub.Tray.Icon!=null,"starts in the tray with legacy enabled flags");
+        Check(hub.PanelItems.Count==6&&!hub.PanelItems.Values.Any(item=>item.Checked),"tray offers six panels and starts with none selected");
+        var macro=await Pick("macro");
+        Check(macro.Text.EndsWith(" · Mini Workstation Hub"),"macro pad keeps the hub name");
+        Check(macro.Bounds==Settings.Fit(new Rectangle(30,30,480,400)),"legacy saved bounds survive the upgrade");
+        foreach(var key in Hub.Keys.Skip(1))await Pick(key);
+        var selected=hub.Windows["widgets"];
+        Check(await Pick("widgets")==selected,"selecting the active entry keeps the same panel");
+        selected.Close();await Wait(()=>hub.Windows.Count==0,"close via X");
+        Check(selected.IsDisposed&&hub.Tray.Visible&&!hub.PanelItems.Values.Any(item=>item.Checked),"X leaves the tray available with no open panel");
+        await Pick("macro");
+    }
     static async Task Run(){
-        await Wait(()=>hub.Windows.Count==6&&hub.Windows.Values.All(form=>form.Ready),"six WebView2 panels",50);
-        Check(hub.Windows.Values.All(form=>form.ShowInTaskbar&&form.MinimizeBox&&form.MaximizeBox&&GetWindow(form.Handle,4)==IntPtr.Zero),"six independent top-level taskbar windows");
-        Check(hub.Tray.Visible&&hub.Tray.Icon!=null&&hub.Toggles.Count==6,"tray exposes all six windows");
-        await Dom("macro","document.querySelectorAll('#keys .key').length===13&&!!document.querySelector('[data-key=skills]')","existing macro keys and skill entry");
+        await Dom("macro","['work_start','work_end','volume_mute','skills'].every(id=>!!document.querySelector('#keys [data-key='+id+']'))","existing macro keys and skill entry");
+        await Dom("macro","document.getElementById('developer-show').hidden","desktop panel selection is available in the tray");
         await Dom("pc","/^\\d+%$/.test(document.getElementById('cpu').innerText)&&document.querySelectorAll('#plot path').length===2","real CPU/RAM chart");
         await Dom("pc","document.querySelectorAll('.pc-sensors dd').length===4&&document.getElementById('cpu-temperature').textContent!=='—'","hardware panel shows driver or sensor availability",15);
         await Dom("dev","document.querySelectorAll('#dev-tabs button').length===5&&document.querySelectorAll('.dev-card').length===32&&!document.querySelector('.dev-card').disabled","five developer tabs and 32 initial Codex cards");
@@ -64,16 +87,10 @@ class DesktopSmoke {
         await Dom("dev","document.getElementById('dev-result-summary').textContent.includes('GitHub 저장소가 연결된 프로젝트')","GitHub requires a repository instead of showing sample data");
         await Js("dev","document.getElementById('dev-tab-0').click();document.querySelector('[data-card=model]').click();document.querySelector('#dev-dialog-content select').value='GPT-6.2 Sol';document.querySelector('#dev-dialog-actions button').click()");
         await Dom("dev","document.getElementById('dev-context-line').textContent.includes('GPT-6.2 Sol')","model preference saved");
-        await Dom("dev","!document.getElementById('dev-theme')&&!!document.getElementById('tt-wash')","no theme button; time theme layer present");
+        await Dom("dev","!document.getElementById('dev-layout')&&!document.getElementById('dev-windows')&&!!document.getElementById('tt-wash')","developer screen has no multi-window controls and retains its theme");
         await Dom("widgets","!!document.getElementById('tt-wash')&&getComputedStyle(document.documentElement).getPropertyValue('--tt-tint').trim().length>0","time theme reaches independent windows");
-        Check(hub.Windows["macro"].Text.EndsWith(" · Mini Workstation Hub")&&hub.Windows["pc"].Text=="PC 성능","the macro pad keeps the hub name and the PC window has a plain native title");
         await Dom("pc","!document.getElementById('time-context').hidden&&document.querySelector('#time-context-period use').getAttribute('href').startsWith('time-theme-icons.svg#')&&!!document.getElementById('time-context-period').getAttribute('aria-label')","the time-of-day indicator uses a labeled SVG");
-        foreach(string layout in new[]{"original","focus","extended"}) {
-            hub.ChangeLayout(layout);
-            await Wait(()=>hub.Windows.Count==(layout=="original"?4:6)&&hub.Windows.Values.All(form=>form.Ready),layout+" independent windows");
-            var bounds=hub.Windows.Values.Select(form=>form.Bounds).ToArray();
-            Check(!bounds.Where((rect,i)=>bounds.Skip(i+1).Any(other=>rect.IntersectsWith(other))).Any(),layout+" non-overlapping placement");
-        }
+        Check(hub.Windows["pc"].Text=="PC 성능","PC performance has a native title");
         var moved=new Dictionary<string,Rectangle>();
         foreach(var key in Hub.Keys)moved[key]=await CheckWindow(key);
         await Js("dev","document.getElementById('dev-tab-2').click();document.querySelector('[data-card=tool-focus]').click()");
@@ -84,52 +101,63 @@ class DesktopSmoke {
         await Dom("home","['room-window','room-dryer','room-camera','lamp-card','ac-card'].every(id=>document.querySelector('#room-dialog #'+id))","five devices share the 3D window");
         await Js("home","document.querySelector('#room-controls [data-home=lamp]').click();document.getElementById('close-room').click()");
         await Dom("home","document.querySelector('#studio-controls #brightness').value==='0'&&!document.querySelector('#room-stage canvas')","3D toggle and cleanup");
-        hub.Toggles["home"].PerformClick();await Task.Delay(120);Check(!hub.Windows.ContainsKey("home")&&!hub.Toggles["home"].Checked,"tray off closes feature");
-        await Dom("macro","!document.querySelector('[data-key=work_start]').disabled","work start independent of home panel");
-        hub.Toggles["home"].PerformClick();await Wait(()=>hub.Windows["home"].Ready,"tray reopen");
+        await Dom("macro","!document.querySelector('[data-key=work_start]').disabled","work start remains available with the smart-home panel closed");
         await Dom("home","document.getElementById('brightness').value==='0'","tray on rebuilds view from shared state");
         await Js("macro","document.getElementById('edit').click();document.querySelector('[data-key=vscode]').click();document.getElementById('key-name').value='작업 앱';document.getElementById('apply').click();document.getElementById('edit').click()");
         await Dom("macro","document.querySelector('[data-key=vscode] b').textContent==='작업 앱'","key editor persists");
         await Capture("macro","native-macro");await Capture("pc","native-pc");await Capture("home","native-home");await Capture("log","native-log");
-        hub.Windows["dev"].WindowState=FormWindowState.Maximized;
+        var developer=await Pick("dev");
+        developer.WindowState=FormWindowState.Maximized;
         await Js("dev","document.getElementById('dev-tab-0').click()");
         await Task.Delay(300);
         await Capture("dev","native-developer-console");
         hub.Windows["dev"].WindowState=FormWindowState.Normal;
-        hub.Windows["widgets"].WindowState=FormWindowState.Maximized;
+        var widgets=await Pick("widgets");
+        widgets.WindowState=FormWindowState.Maximized;
         await Task.Delay(300);
         await Capture("widgets","native-widgets");
         hub.Windows["widgets"].WindowState=FormWindowState.Normal;
-        hub.Windows["log"].Close();await Wait(()=>!hub.Windows.ContainsKey("log"),"close via X");Check(!hub.Toggles["log"].Checked,"X disables feature in menu");
         foreach(var name in Hub.Keys){
-            if(hub.Config.Panels[name].Enabled)hub.Toggles[name].PerformClick();
-            Check(!hub.Windows.ContainsKey(name)&&!hub.Toggles[name].Checked,name+" menu off");
+            var window=await Pick(name);
+            Check(window.Bounds==moved[name],name+" selection restores saved position");
         }
-        Check(hub.Windows.Count==0&&hub.Tray.Visible,"all off leaves tray alive");
-        foreach(var name in Hub.Keys){
-            hub.Toggles[name].PerformClick();
-            await Wait(()=>hub.Windows.ContainsKey(name)&&hub.Windows[name].Ready,name+" menu on");
-            Check(hub.Windows[name].Bounds==moved[name]&&hub.Toggles[name].Checked,name+" menu restores saved position");
-            if(name!="pc")hub.Toggles[name].PerformClick();
-        }
+        await Js("widgets","window.chrome.webview.postMessage({type:'developer-widget',id:'usage-accounts'})");
+        await Wait(()=>hub.Windows.Count==1&&hub.Windows.ContainsKey("dev")&&hub.Windows["dev"].Ready,"developer handoff replaces widgets");
+        await Dom("dev","document.getElementById('ai-dialog').open","widget account action hands off to the developer panel");
         var saved=Settings.Load(Path.Combine(data,"windows.json"));
-        Check(saved.Panels["pc"].Enabled&&!saved.Panels["log"].Enabled&&saved.Panels["pc"].Bounds()==moved["pc"],"enabled choices and position written to disk");
-        passed.Add("PASS");Report();
+        Check(saved.Panels["pc"].Bounds()==moved["pc"],"panel position written to disk");
+    }
+    static async Task CheckRestart(){
+        var saved=Settings.Load(Path.Combine(data,"windows.json"));
+        Check(hub.Windows.Count==0&&hub.Tray.Visible,"second run starts in the tray");
+        var pc=await Pick("pc");
+        Check(pc.Bounds==saved.Panels["pc"].Bounds(),"new process restores bounds once selected");
     }
     static async Task Reopen(){
-        var saved=Settings.Load(Path.Combine(data,"windows.json"));
-        await Wait(()=>hub.Windows.Count==1&&hub.Windows.ContainsKey("pc")&&hub.Windows["pc"].Ready,"second run restores enabled feature",50);
-        Check(hub.Windows["pc"].Bounds==saved.Panels["pc"].Bounds()&&hub.Toggles["pc"].Checked&&!hub.Toggles["macro"].Checked,"new process restores saved bounds and enabled flags");
-        hub.Toggles["macro"].PerformClick();await Wait(()=>hub.Windows["macro"].Ready,"reopen macro");
         await Dom("macro","document.querySelector('[data-key=vscode] b').textContent==='작업 앱'","new process restores edited key name");
-        hub.Toggles["dev"].PerformClick();await Wait(()=>hub.Windows["dev"].Ready,"reopen developer control");
         await Dom("dev","!!document.getElementById('tt-wash')&&document.getElementById('dev-context-line').textContent.includes('GPT-6.2 Sol')","new process keeps time theme and restores developer preference");
-        passed.Add("PASS");Report();
+    }
+    static void ExitFromTray(){
+        hub.Tray.ContextMenuStrip.Items.OfType<ToolStripMenuItem>().Single(item=>item.Text=="작업실 종료").PerformClick();
+        Check(!hub.Tray.Visible&&hub.Windows.Count==0,"tray exit closes the app and removes the icon");
     }
     [STAThread]static int Main(string[] args){
         data=args[0];result=args[1];shots=args[2];Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+        bool reopen=args.Skip(3).Contains("reopen"),trayOnly=args.Skip(3).Contains("tray-only");
+        if(!reopen)File.WriteAllText(Path.Combine(data,"windows.json"),"{\"Layout\":\"extended\",\"Panels\":{\"macro\":{\"Enabled\":true,\"X\":30,\"Y\":30,\"Width\":480,\"Height\":400},\"pc\":{\"Enabled\":true}}}");
         using(hub=new Hub(data,null)){
-            var kickoff=new System.Windows.Forms.Timer{Interval=200};kickoff.Tick+=async(s,e)=>{kickoff.Stop();try{if(args.Length>3)await Reopen();else await Run();}catch(Exception ex){passed.Add("FAIL "+ex);Report();}finally{hub.ExitThread();}};kickoff.Start();Application.Run(hub);
+            var kickoff=new System.Windows.Forms.Timer{Interval=200};
+            kickoff.Tick+=async(s,e)=>{
+                kickoff.Stop();
+                try {
+                    if(reopen){await CheckRestart();if(!trayOnly)await Reopen();}
+                    else {await CheckTray();if(!trayOnly)await Run();}
+                    ExitFromTray();
+                    passed.Add("PASS");Report();
+                }catch(Exception ex){passed.Add("FAIL "+ex);Report();}
+                finally{hub.ExitThread();}
+            };
+            kickoff.Start();Application.Run(hub);
         }
         return passed.Last()=="PASS"?0:1;
     }

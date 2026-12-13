@@ -14,7 +14,6 @@
 .dev-toolbar,.dev-tabs,.dev-dialog-actions,.widget-buttons{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dev-toolbar{justify-content:flex-end;margin-bottom:8px}
 .dev-toolbar button,.dev-toolbar select,.dev-tabs button,.dev-widgets button,.dev-widgets select{font-size:11px;min-height:28px}
-.dev-layout-control{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11px;margin-right:auto}
 .dev-console :is(select,input:not([type=checkbox])),.dev-dialog :is(select,input,textarea),.dev-widgets select{
  min-width:0;border:1px solid var(--desk-edge);border-radius:6px;background:var(--desk-input);color:var(--light);
  padding:5px 7px;font:inherit;
@@ -84,9 +83,7 @@ button.dev-card[aria-pressed=true]{background:var(--sun);color:#153522}
 .dev-dialog-actions{justify-content:flex-end;margin-top:5px}
 .dev-dialog .dev-primary{background:var(--lime);color:#153522;font-weight:650;border-color:var(--lime)}
 .dev-dialog .dev-primary:disabled{opacity:.55;cursor:default}
-.dev-window-list,.dev-settings-list{display:grid;gap:7px}
-.dev-window-list{grid-template-columns:repeat(2,minmax(0,1fr))}
-.dev-window-list button[aria-pressed=true]{border-color:var(--lime);box-shadow:inset 0 0 8px #b8f39229}
+.dev-settings-list{display:grid;gap:7px}
 .dev-setting-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:8px;padding:5px 0;border-bottom:1px solid var(--desk-edge)}
 .dev-setting-row small{overflow-wrap:anywhere}
 .dev-widgets{display:grid;gap:8px;padding:0}

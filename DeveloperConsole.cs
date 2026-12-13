@@ -119,7 +119,7 @@ namespace MinaDesk {
                 requests=Requests,catalog=skills.Installed.Take(120).Select(s=>new{id=s.Id,name=s.Name,source=s.Source}).ToArray(),
                 links=DeveloperPreferenceStore.LinkNames.Select(kv=>new {id=kv.Key,label=kv.Value,value=prefs.WebAddress(kv.Key)}).ToArray(),
                 folders=DeveloperPreferenceStore.FolderNames.Select(kv=>new {id=kv.Key,label=kv.Value,value=DeveloperPreferenceStore.Lookup(prefs.Value.Folders,kv.Key)}).ToArray(),
-                layout=hub.Config.Layout,theme=hub.Config.Theme,enabled=hub.Config.Panels.ToDictionary(p=>p.Key,p=>p.Value.Enabled),notice=prefs.LoadNotice,
+                theme=hub.Config.Theme,notice=prefs.LoadNotice,
                 running,verifying=checking!=null,focus=hub.FocusEnabled,
                 claude=new {model=prefs.ClaudeModel,effort=prefs.ClaudeEffort,permission=prefs.ClaudePermission,
                     models=DeveloperPreferenceStore.ClaudeModels,efforts=DeveloperPreferenceStore.ClaudeEfforts,
@@ -288,10 +288,6 @@ namespace MinaDesk {
                         || !DeveloperPreferenceStore.ClaudePermissions.Contains(permission))
                         throw new ArgumentException("지원하는 Claude 모델, 생각 깊이와 권한을 선택하세요.");
                     prefs.Change(v=>{v.ClaudeModel=input;v.ClaudeEffort=effort;v.ClaudePermission=permission;});return;
-                case "layout": hub.ChangeLayout(input);return;
-                case "restore": hub.Restore(true);return;
-                case "panel":
-                    if(input!=null && Hub.Keys.Contains(input))hub.Enable(input,!hub.Config.Panels[input].Enabled);return;
             }
             if(id==null)return;
             if(ThreadKeys.Contains(id)) {

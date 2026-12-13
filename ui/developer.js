@@ -68,7 +68,6 @@
    '도구':'현재 PC에서 실행합니다. 집중 모드는 허브의 집중 표시를 바꿉니다.',
    '웹앱':'기본 브라우저에서 엽니다. 개인 링크는 바로가기 설정에서 저장하세요.',
    '폴더':'이 PC의 폴더를 탐색기에서 엽니다.'};
- const names={macro:'매크로 패드',pc:'PC 성능',home:'스마트홈',log:'작업 기록',dev:'개발자 컨트롤',widgets:'보조 위젯'};
  let publish,state,active='Codex',pendingAction=null,dialogScope=null,dialogBack=null,lastTabButton=null;
  let monthCursor,todayKey,clockInterval;
  let usageSetup,usageData=null,usagePopup=null,usageCountdowns=[],usagePopupCountdowns=[],usagePeriod=7;
@@ -260,17 +259,6 @@
    body.append(folders);
   });
  }
- function dialogWindows(){
-  dialog('창 표시','작업 표시줄과 트레이에서도 각 창을 관리할 수 있습니다.',(body,action)=>{
-   const list=node('div','','dev-window-list');
-   for(const [id,name] of Object.entries(names)) {
-    const toggle=button(name,()=>{choose('panel',id);closeDialog();});
-    toggle.setAttribute('aria-pressed',String(state.enabled[id]===true));list.append(toggle);
-   }
-   body.append(list);
-   action('켜진 창 모두 복원',()=>{choose('restore','');closeDialog();});
-  });
- }
  function activate(item){
   if(!state||state.running)return;
   // The host owns platform support. Route unsupported cards before desktop-only dialogs can block them.
@@ -364,12 +352,10 @@
   options($('dev-branch'),[...(!data.branches.includes(data.branch)?[['',branchLabel]]:[]),...data.branches.map(name=>[name,name])],data.branches.includes(data.branch)?data.branch:'');
   $('dev-location').value=p?.location??'';$('dev-location').options[2].disabled=!p?.repository;
   $('dev-location').options[1].disabled=!p?.folder;$('dev-share').checked=p?.shared===true;
-  $('dev-layout').value=data.layout;
   const projectBusy=data.running||data.projectBusy||data.readOnly;
   $('dev-project').disabled=projectBusy;$('dev-location').disabled=!p||projectBusy;$('dev-share').disabled=!p?.repository||projectBusy;
   $('dev-project-settings').disabled=!p||data.running;
   $('dev-branch').disabled=data.running||!data.branches.length||data.branchBusy;
-  $('dev-layout').disabled=data.running;$('dev-windows').disabled=data.running;
   $('dev-settings').disabled=data.running||data.readOnly;
   $('dev-share').title=p?.conflict?'프로젝트 설정에서 공유 충돌을 해결하세요.':data.shareReady?'내 PC끼리 공통 프로젝트 설정을 공유합니다.':'GitHub 연결 화면에서 공유 저장소를 연결하세요.';
   $('dev-context-line').textContent=[p?.repository??(p?.name??'프로젝트 미선택'),
@@ -476,9 +462,9 @@
   $('dev-shortcuts').onclick=showShortcuts;
   $('dev-project').onchange=e=>choose('project',e.target.value);$('dev-branch').onchange=e=>choose('branch',e.target.value);
   $('dev-location').onchange=e=>choose('location',e.target.value);$('dev-share').onchange=e=>choose('share',e.target.checked?'on':'off');
-  $('dev-layout').onchange=e=>choose('layout',e.target.value);$('dev-add').onclick=()=>run('open-projects');
+  $('dev-add').onclick=()=>run('open-projects');
   $('dev-project-settings').onclick=()=>run('open-project-settings');
-  $('dev-windows').onclick=()=>dialogWindows();$('dev-settings').onclick=()=>dialogSettings('all');
+  $('dev-settings').onclick=()=>dialogSettings('all');
   $('dev-dialog-close').onclick=closeDialog;
   $('dev-dialog').addEventListener('close',()=>{if(!$('dev-dialog').open){dialogBack?.focus();dialogScope=null;}});
   $('dev-result-close').onclick=()=>{$('dev-result').hidden=true;(pendingAction?.isConnected?pendingAction:lastTabButton)?.focus();};
@@ -775,7 +761,7 @@
    if(calendarFilters.google && !['ok','not_connected','reconnect_required'].includes(data.googleStatus))notices.push('Google Calendar 일정을 불러오지 못했습니다.');
    if(!calendarFilters.google && !calendarFilters.work)notices.push('표시할 출처를 선택하세요.');
    else if(!rows.length && !notices.length)notices.push('예정된 일정 없음');
-  }else if(calendarState?.supported && !calendarState.connected && !calendarState.status)notices.push('Work-cycle과 Google Calendar 일정을 연결할 수 있습니다.');
+   }else if(calendarState?.supported && !calendarState.connected && !calendarState.status)notices.push('Work-cycle에서 코드를 발급한 뒤 여기에 붙여넣으세요.');
   $('calendar-status').textContent=notices.join(' · ');
   $('calendar-status').hidden=!notices.length;
   const list=$('calendar-agenda');
@@ -815,9 +801,11 @@
  }
  function loadCalendar(){
   if(!widgetPolling)return;
-  calendarState={...calendarState,payload:null,status:calendarState.supported && calendarState.connected?'일정을 불러오는 중입니다.':calendarState.status};
+  const month=activeMonth();
+  const payload=calendarState.payload?.month===month?calendarState.payload:null;
+  calendarState={...calendarState,payload,status:calendarState.supported && calendarState.connected?'일정을 불러오는 중입니다.':calendarState.status};
   calendar(document.activeElement?.dataset.date);
-  widget('calendar-month',activeMonth());
+  widget('calendar-month',month);
  }
  function openMonth(date){
   selectedDate=date;

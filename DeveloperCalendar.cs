@@ -90,7 +90,10 @@ namespace MinaDesk {
         async Task ReadMonth(string requestedMonth,string code,bool connecting) {
             if(active!=null)active.Cancel();
             var request=new CancellationTokenSource();active=request;
-            month=requestedMonth;busy=true;payload=null;status="일정을 불러오는 중입니다.";changed();
+            if(connecting || payload==null || payload.month!=requestedMonth)payload=null;
+            month=requestedMonth;busy=true;
+            status=connecting?"연결 코드를 확인하고 있습니다.":"일정을 불러오는 중입니다.";
+            changed();
             try {
                 using(var message=Request(HttpMethod.Get,"?month="+requestedMonth,code))
                 using(var response=await http.SendAsync(message,request.Token)) {
@@ -99,10 +102,19 @@ namespace MinaDesk {
                         status="Work-cycle 일정 연결 주소에 접근할 수 없습니다. 서버 설정을 확인해 주세요.";return;
                     }
                     if(response.StatusCode==HttpStatusCode.Unauthorized){
+                        payload=null;
+                        if(!connecting){
+                            token=null;
+                            try{LocalData.Write(file,"");}
+                            catch(IOException){}catch(UnauthorizedAccessException){}
+                        }
                         status=connecting?"코드가 만료됐거나 바뀌었습니다. Work-cycle에서 다시 발급해 주세요.":"일정 연결이 만료됐습니다. 다시 연결해 주세요.";return;
                     }
                     if(!response.IsSuccessStatusCode) {
-                        status="일정 조회 실패 (HTTP "+(int)response.StatusCode+")";return;
+                        status=response.StatusCode==HttpStatusCode.ServiceUnavailable?
+                            "Work-cycle 일정 서버를 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요.":
+                            "일정 조회 실패 (HTTP "+(int)response.StatusCode+")";
+                        return;
                     }
                     var result=LocalData.Decode<WidgetCalendarPayload>(await response.Content.ReadAsStringAsync());
                     if(disposed || active!=request)return;
@@ -119,7 +131,10 @@ namespace MinaDesk {
                 if(!disposed && active==request)
                     status=ex is TaskCanceledException?"일정 조회 시간 초과":ex is HttpRequestException?"일정 서버에 연결하지 못했습니다.":ex is IOException||ex is UnauthorizedAccessException||ex is CryptographicException?"이 PC에 연결을 저장하지 못했습니다.":"일정 응답을 처리하지 못했습니다.";
             }finally {
-                if(active==request){active=null;busy=false;if(!disposed)changed();}
+                if(active==request){
+                    if(status!=null && payload!=null)status+=" 마지막으로 확인한 일정을 표시합니다.";
+                    active=null;busy=false;if(!disposed)changed();
+                }
                 request.Dispose();
             }
         }
@@ -137,13 +152,17 @@ namespace MinaDesk {
         }
         internal static string AskCode(IWin32Window owner) {
             using(var form=new Form{Text="Work-cycle 일정 연결",StartPosition=FormStartPosition.CenterParent,
-                FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(387,146),MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,
+                FormBorderStyle=FormBorderStyle.FixedDialog,ClientSize=new Size(435,165),MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,
                 AutoScaleMode=AutoScaleMode.Font}) {
-                var prompt=new Label{Text="Work-cycle에서 발급한 읽기 전용 연결 코드를 붙여 넣으세요.",AutoSize=true,Location=new Point(12,15)};
-                var input=new TextBox{Location=new Point(12,46),Width=363,UseSystemPasswordChar=true,MaxLength=64};
-                var connect=new Button{Text="연결",DialogResult=DialogResult.OK,Location=new Point(212,96)};
-                var cancel=new Button{Text="취소",DialogResult=DialogResult.Cancel,Location=new Point(296,96)};
-                form.Controls.AddRange(new Control[]{prompt,input,connect,cancel});
+                var prompt=new Label{Text="Work-cycle에서 복사한 코드를 붙여넣고 연결을 확인하세요.",AutoSize=true,Location=new Point(12,15)};
+                var input=new TextBox{Location=new Point(12,46),Width=325,UseSystemPasswordChar=true,MaxLength=64,AccessibleName="Work-cycle 연결 코드"};
+                var paste=new Button{Text="붙여넣기",Location=new Point(348,44)};
+                var help=new Label{Text="연결 코드는 wh1_로 시작합니다.",AutoSize=true,Location=new Point(12,76)};
+                var connect=new Button{Text="연결 확인",DialogResult=DialogResult.OK,Location=new Point(260,120),Enabled=false};
+                var cancel=new Button{Text="취소",DialogResult=DialogResult.Cancel,Location=new Point(346,120)};
+                paste.Click+=(s,e)=>{input.SelectAll();input.Paste();input.Focus();};
+                input.TextChanged+=(s,e)=>connect.Enabled=Code.IsMatch(input.Text.Trim());
+                form.Controls.AddRange(new Control[]{prompt,input,paste,help,connect,cancel});
                 form.AcceptButton=connect;form.CancelButton=cancel;
                 return form.ShowDialog(owner)==DialogResult.OK?input.Text:null;
             }
