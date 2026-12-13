@@ -16,7 +16,7 @@
 </header>
 <main>
 <section id="macro" hidden>
- <div class="row section-label"><span>매크로 키패드</span><div><button id="link-open" aria-haspopup="dialog">기기 연결</button> <button id="developer-show">개발자 컨트롤</button> <button id="account-settings">계정 연결</button> <button id="macro-settings">설정</button> <button id="edit">이름 편집</button></div></div>
+ <div class="row section-label"><span>매크로 키패드</span><div><button id="link-open" aria-haspopup="dialog">기기 연결</button> <button id="developer-show" hidden>개발자 컨트롤</button> <button id="account-settings">계정 연결</button> <button id="macro-settings">설정</button> <button id="edit">이름 편집</button></div></div>
  <div class="project-bar"><label for="project-select">프로젝트</label><select id="project-select" aria-label="현재 프로젝트"><option value="">프로젝트 추가</option></select><button id="project-add" title="프로젝트 추가" aria-label="프로젝트 추가">＋</button><button id="project-settings" title="프로젝트 설정" aria-label="프로젝트 설정">설정</button></div>
  <p id="project-context" class="skill-project-hint"></p>
  <div id="link-remote" class="link-remote" hidden><div class="row"><b id="link-remote-title">연결된 PC 리모컨</b><small>직접 연결 · 상대 PC가 허용한 명령</small></div><div id="link-remote-keys" class="link-remote-keys"></div><small id="link-remote-status" role="status" aria-live="polite"></small></div>
@@ -47,8 +47,6 @@
 <section id="log" hidden><div class="row section-label"><span id="count">기록 없음</span><button id="history-settings">공유 설정</button></div><ol id="history" aria-label="작업 기록"></ol></section>
 <section id="dev" class="dev-console" hidden>
  <div class="dev-toolbar">
-  <label class="dev-layout-control">창 배치<select id="dev-layout"><option value="original">기존 4창</option><option value="extended">6창 확장</option><option value="focus">개발자 모드</option></select></label>
-  <button type="button" id="dev-windows">창 표시</button>
   <button type="button" id="dev-ai">AI 계정</button>
   <button type="button" id="dev-settings">바로가기 설정</button>
  </div>
@@ -96,7 +94,7 @@
     <small id="calendar-status" role="status"></small><ul id="calendar-agenda"></ul>
    </div>
    <div class="widget-buttons" id="calendar-connect-actions" hidden>
-    <button type="button" id="calendar-code-page">연결 코드 받기</button><button type="button" id="calendar-connect">코드 붙여넣기</button>
+    <button type="button" id="calendar-code-page">코드 발급 페이지 열기</button><button type="button" id="calendar-connect">코드 붙여넣기</button>
     <button type="button" id="calendar-disconnect" hidden>이 PC 연결 해제</button>
    </div>
   </div>

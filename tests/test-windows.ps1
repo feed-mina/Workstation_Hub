@@ -1,4 +1,4 @@
-param([string]$SdkPath, [switch]$CompileOnly)
+param([string]$SdkPath, [switch]$CompileOnly, [switch]$TrayOnly)
 $ErrorActionPreference='Stop'
 $src=Split-Path -Parent $PSScriptRoot
 $scratch=New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ('WorkstationHub-test-'+[Guid]::NewGuid().ToString('N')))
@@ -18,6 +18,7 @@ foreach ($phase in @('initial','reopen')) {
     $report=Join-Path $scratch.FullName ($phase+'.txt')
     $arguments=@(('"'+$profile.FullName+'"'),('"'+$report+'"'),('"'+$screens.FullName+'"'))
     if ($phase -eq 'reopen') {$arguments+='reopen'}
+    if ($TrayOnly) {$arguments+='tray-only'}
     $process=Start-Process -FilePath $tester -ArgumentList $arguments -WindowStyle Hidden -Wait -PassThru
     if (Test-Path -LiteralPath $report) {Get-Content -Encoding UTF8 -LiteralPath $report}
     if ($process.ExitCode -ne 0) {throw "Windows test failed. See $report"}

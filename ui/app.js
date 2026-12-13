@@ -58,7 +58,7 @@ function paint(state){
      b.classList.toggle('on',active);
      if(id.startsWith('claude_'))b.hidden=state.claudeButtons!==true;
      if(['work_start','work_end','volume_mute','record','focus','light_toggle','ac_toggle'].includes(id))b.setAttribute('aria-pressed',String(active));
-     b.disabled=!editing&&(busy.has(id)||(id==='work_end'&&busy.has('pc_lock'))||(!state.enabled.home&&['light_toggle','ac_toggle'].includes(id)));
+      b.disabled=!editing&&(busy.has(id)||(id==='work_end'&&busy.has('pc_lock'))||(state.enabled?.home===false&&['light_toggle','ac_toggle'].includes(id)));
      b.setAttribute('aria-busy',String(busy.has(id)));
      if(id==='volume_mute')b.querySelector('small').textContent=native.muted==null?'상태 확인 대기':native.muted?'음소거 중':'소리 켜짐';
      if(id==='record')b.querySelector('small').textContent=native.recording==null?'OBS 미연결':native.recording?'녹화 중':'녹화 대기';
@@ -160,7 +160,14 @@ function paintGpu(data){
 async function boot(){
  if(!Object.hasOwn(panels,key))return;
  $('title').textContent=panels[key];$('badge').textContent={pc:'실제 측정',home:'기기 시연',macro:'PC 명령',log:'이 PC',dev:'개발 도구',widgets:'이 PC'}[key];$(key).hidden=false;
- if(key==='macro'){await loadScript('icons.js');await loadScript('skill-descriptions.ko.js');await loadScript('skills.js');await loadScript('projects.js');await loadScript('link.js');setupKeys();window.projectSkills.setup();window.projectConnections.setup();window.deviceLink.setup(send);$('developer-show').onclick=()=>send('developer-show');}
+ if(key==='macro'){
+   await loadScript('icons.js');await loadScript('skill-descriptions.ko.js');await loadScript('skills.js');await loadScript('projects.js');await loadScript('link.js');
+   setupKeys();window.projectSkills.setup();window.projectConnections.setup();window.deviceLink.setup(send);
+   if(document.documentElement.classList.contains('android')){
+     $('developer-show').hidden=false;
+     $('developer-show').onclick=()=>send('developer-show');
+   }
+ }
  if(key==='pc')await loadScript('vendor/d3.min.js');
  if(key==='dev'||key==='widgets'){await loadScript('developer.js');window.developerView.setup(key,send);}
  if(key==='home'){await loadScript('smart-home.js');setupHome();await loadScript('room.js');$('badge').textContent='방별 연결';}
