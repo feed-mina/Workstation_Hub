@@ -36,7 +36,7 @@ internal class RoomBinding(
 }
 
 internal class SmartSettings(
-    var haAddress: String = "http://homeassistant.local:8123",
+    var haAddress: String = "https://ha.feedmina.tech",
     var haTokenProtected: String = "",
     var rooms: MutableList<RoomBinding> = mutableListOf(RoomBinding(name = "내 방"), RoomBinding(name = "침실"), RoomBinding(name = "거실"))
 ) {
@@ -48,7 +48,7 @@ internal class SmartSettings(
             val list = json.optJSONArray("Rooms") ?: JSONArray()
             for (index in 0 until list.length()) list.optJSONObject(index)?.let { rooms.add(RoomBinding.from(it)) }
             if (rooms.isEmpty()) rooms.add(RoomBinding(name = "내 방"))
-            return SmartSettings(json.text("HaAddress") ?: "http://homeassistant.local:8123", json.text("HaTokenProtected") ?: "", rooms)
+            return SmartSettings(json.text("HaAddress") ?: "https://ha.feedmina.tech", json.text("HaTokenProtected") ?: "", rooms)
         }
     }
 }
