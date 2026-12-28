@@ -769,7 +769,6 @@ flowchart TD
     D3 -- 예 --> D00["notice '실행 중인 카드가 끝난 뒤…'"]
     D3 -- 아니오 --> D4{"D4 id 종류"}
     D4 -- "DeveloperGitHub.Titles (gh-*)" --> D5["D5 RequireRepo → DeveloperGitHub.Read (gh api GET만)"]
-    D4 -- "gh-hub · gh-work-cycle" --> D6["D6 SwitchFavorite: 이름이 같은 등록 프로젝트 선택, 없으면 프로젝트 추가 열기"]
     D4 -- "validate-*" --> D7["D7 Verify: 계획 미리보기 확인 → DeveloperVerification.Run"]
     D4 -- "Requests · prompt-N" --> D8["D8 Draft: 요청문 조립 → 로컬 폴더면 codex://threads/new?path&prompt, 아니면 클립보드 복사 + Codex 열기"]
     D4 -- "Shortcuts · codex-*" --> D9["D9 Codex 열기 · 안내 문구"]
@@ -778,7 +777,6 @@ flowchart TD
     D4 -- "web-*" --> D12["D12 저장 주소 또는 기본 주소 열기 (web-ha는 HA 주소)"]
     D4 -- "folder-*" --> D13["D13 탐색기 열기"]
     D5 --> D14["D14 Show(result) · 기록 대상이면 LogDeveloper"]
-    D6 --> D14
     D7 --> D14
     D8 --> D14
     D9 --> D14

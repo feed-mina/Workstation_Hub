@@ -22,7 +22,7 @@
    card('prompt-3','프롬프트 3','chat','prompt'),card('claude-info','사용량 · 안내','link','read')
   ],
   'GitHub':[
-   card('gh-hub','Workstation_Hub','star','select'),card('gh-work-cycle','work-cycle','star','select'),card('project','저장소 선택','list','select'),card('gh-code','코드','code','read'),
+   card('project','저장소 선택','list','select'),card('gh-code','코드','code','read'),
    card('gh-branches','브랜치','branch','read'),card('gh-commits','커밋','clock','read'),card('gh-search','코드 검색','search','search'),card('gh-open','웹으로 열기','link'),
    card('gh-my-pr','내 PR','person','read'),card('gh-reviews','리뷰 요청','chat','read'),card('gh-pr','PR 상세','check','pr'),card('gh-new-pr','새 PR','plus','compare'),
    card('gh-compare','브랜치 비교','branch','compare'),card('gh-files','변경 파일','file','pr'),card('gh-checks','PR 체크','check','pr'),card('gh-copy','PR 링크 복사','link','pr'),
@@ -37,13 +37,13 @@
    card('tool-lock','PC 잠금','shield','confirm'),card('tool-focus','집중 모드','star'),card('tool-find','파일 검색','search','search'),card('tool-accounts','계정 연결','person')
   ],
   '웹앱':[
-   card('web-work-cycle','업무 사이트','grid'),card('web-nblog','NBlog','file'),card('web-kmovement','KMovement','cloud'),card('web-portfolio','포트폴리오','monitor'),
+   card('web-work-cycle','업무 사이트','grid'),card('web-nblog','내 사이트 1','link'),card('web-kmovement','내 사이트 2','link'),card('web-portfolio','내 사이트 3','link'),
    card('web-github','GitHub','branch'),card('web-drive','Google Drive','folder'),card('web-calendar','Google Calendar','clock'),card('web-ha','Home Assistant','monitor'),
    card('web-chatgpt','ChatGPT','chat'),card('web-claude','Claude','chat'),card('web-youtube','YouTube','play'),card('web-naver','네이버 블로그','file')
   ],
   '폴더':[
    card('folder-project','프로젝트 폴더','folder'),card('folder-documents','문서','file'),card('folder-downloads','다운로드','download'),card('folder-screenshot','스크린샷 폴더','monitor'),
-   card('folder-me','ME 문서','file'),card('folder-skills','스킬 폴더','star'),card('folder-build','빌드 결과','box'),card('folder-settings','폴더 설정','settings','choice')
+   card('folder-me','내 폴더','folder'),card('folder-skills','스킬 폴더','star'),card('folder-build','빌드 결과','box'),card('folder-settings','폴더 설정','settings','choice')
   ]
  };
  const icons={

@@ -29,9 +29,6 @@ namespace MinaDesk {
             {"codex-next","Codex에서 Ctrl+Tab으로 다음 채팅 또는 탭으로 이동하세요."},
             {"codex-find-file","Codex에서 Ctrl+P로 프로젝트 파일을 검색하세요."},
         };
-        static readonly Dictionary<string,string> RepoFavorites=new Dictionary<string,string> {
-            {"gh-hub","Workstation_Hub"},{"gh-work-cycle","work-cycle"}
-        };
         static readonly string[] PromptKeys={"prompt-1","prompt-2","prompt-3"};
         static readonly string[] ThreadKeys={"codex-recent-1","codex-recent-2"};
         static readonly string[] ClaudeSessionKeys={"claude-recent-1","claude-recent-2"};
@@ -211,19 +208,6 @@ namespace MinaDesk {
                 {"projectId",project.Id},{"location",location},{"taskKind",project.TaskKind},{"shared",shared}
             });
         }
-        async Task<string> SwitchFavorite(DeskWindow owner,string id) {
-            string name=RepoFavorites[id];
-            var matches=skills.Projects.Where(p=>p.Repository!=null
-                && String.Equals(p.Repository.Name,name,StringComparison.OrdinalIgnoreCase)).ToArray();
-            var owned=matches.FirstOrDefault(p=>String.Equals(p.Repository.FullName,skills.GitHub.LoginName+"/"+name,StringComparison.OrdinalIgnoreCase));
-            var project=owned??(matches.Length==1?matches[0]:null);
-            if(project!=null) {
-                await skills.Handle(owner,"skill-project-select",new Dictionary<string,object>{{"projectId",project.Id}});
-                return project.Name+" · 프로젝트 선택 요청";
-            }
-            hub.ShowMacro("projects");
-            return "프로젝트 추가에서 "+name+" 저장소를 선택해 등록하세요.";
-        }
         internal async Task Handle(DeskWindow owner,string type,Dictionary<string,object> message) {
             string id=Text(message,"id"),input=Text(message,"value");
             if(type=="developer-widget") {
@@ -249,7 +233,7 @@ namespace MinaDesk {
                 if(type!="developer-run" || String.IsNullOrEmpty(id))return;
                 result=await Run(owner,id,input,start,Text(message,"skill"),Text(message,"provider"));
                 if(result==null || disposed || owner.IsDisposed)return;
-                if(start!=Scope() && id!="gh-refresh" && !RepoFavorites.ContainsKey(id))return;
+                if(start!=Scope() && id!="gh-refresh")return;
                 Show(owner,result);
                 if(RecordsAction(id))hub.LogDeveloper(result.title,DeveloperResult.Limit(result.summary,145));
             }catch(OperationCanceledException){if(!disposed && start==Scope())Show(owner,Notice("실행 취소","실행을 취소했습니다."));}
@@ -332,7 +316,6 @@ namespace MinaDesk {
                 }
                 return result;
             }
-            if(RepoFavorites.ContainsKey(id))return Notice(RepoFavorites[id],await SwitchFavorite(owner,id));
             if(Checks.Contains(id))return await Verify(owner,id);
             if(Requests.ContainsKey(id) || PromptKeys.Contains(id))return await Draft(owner,id,input,skillId,provider);
             if(ClaudeQuick.ContainsKey(id)) {
