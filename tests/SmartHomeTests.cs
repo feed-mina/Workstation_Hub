@@ -250,13 +250,20 @@ class SmartHomeTests {
         string video,list,type;
         Check(links[0].TryVideo(out video,out list) && video=="AbCdEfG1234" && list=="PLdemo12","selected video keeps its playlist");
         Check(links[0].MusicAddress(true,out type)==null,"normal YouTube videos are not sent as audio");
+        Check(links[0].MusicBrowserAddress()==null,"normal YouTube links do not open the audio-only route");
         room.YouTubeSources=new List<YouTubeSource>();
         var persisted=LocalData.Decode<RoomBinding>(LocalData.Encode(room));
         Check(!YouTubeSource.ForRoom(persisted).Any(),"removed legacy links do not reappear after restart");
         var music=new YouTubeSource {Address=YouTubeSource.Normalize("https://music.youtube.com/watch?v=AbCdEfG1234&list=PLdemo12")};
         Check(music.MusicAddress(false,out type)=="ytmusic://track/AbCdEfG1234" && type=="track","chosen YouTube Music track is sent as a track");
+        Check(music.MusicBrowserAddress()==music.Address,"desktop browser playback keeps the track and playlist");
         music.Address=YouTubeSource.Normalize("https://music.youtube.com/playlist?list=PLdemo12");
         Check(music.MusicAddress(false,out type)=="ytmusic://playlist/PLdemo12" && type=="playlist","YouTube Music playlist is sent as a playlist");
+        Check(music.MusicBrowserAddress()=="https://music.youtube.com/playlist?list=PLdemo12","a YouTube Music playlist opens its own page on the computer");
+        Check(new YouTubeSource {Address="ytmusic--demo://track/AbCdEfG1234"}.MusicBrowserAddress()=="https://music.youtube.com/watch?v=AbCdEfG1234","YouTube Music provider track links open the official website");
+        Check(new YouTubeSource {Address="ytmusic://playlist/PLdemo12"}.MusicBrowserAddress()=="https://music.youtube.com/playlist?list=PLdemo12","YouTube Music provider playlists open the official website");
+        Check(new YouTubeSource {Address="ytmusic://playlist/WL"}.MusicBrowserAddress()==null && new YouTubeSource {Address="ytmusic://track/short"}.MusicBrowserAddress()==null,"private lists and malformed track IDs are not opened");
+        Check(new YouTubeSource {Address="library://track/123"}.MusicBrowserAddress()==null,"Music Assistant library IDs stay on the speaker route");
         foreach(string url in new[]{"https://youtube.com.example.org/watch?v=AbCdEfG1234","https://www.youtube.com/playlist?list=WL",
             "https://www.youtube.com/feed/you","https://www.youtube.com/watch?list=PLdemo12","http://www.youtube.com/watch?v=AbCdEfG1234"}) {
             bool rejected=false;

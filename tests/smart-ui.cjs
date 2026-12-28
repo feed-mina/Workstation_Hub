@@ -4,7 +4,8 @@ function node(tag='div') {
 }
 const ids=Object.fromEntries(['smart-settings','smart-status','smart-updated','smart-error','smart-rooms','smart-cards','smart-details'].map(id=>[id,node()]));
 const sent=[];
-const context=vm.createContext({window:{},localStorage:{getItem(){return '';},setItem(){}},document:{createElement:node},$:id=>ids[id],send:(type,detail)=>sent.push({type,...detail}),press(){}});
+const storage=new Map();
+const context=vm.createContext({window:{},localStorage:{getItem(key){return storage.get(key)??'';},setItem(key,value){storage.set(key,value);}},document:{createElement:node},$:id=>ids[id],send:(type,detail)=>sent.push({type,...detail}),press(){}});
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../ui/smart-home.js'),'utf8'),context);
 const room={id:'bedroom',name:'침실',window:{state:'unknown',available:false},start:false,pause:false,home:false,roomClean:false,playMusic:false,youtubeSources:[]};
 const state={status:'연결 전',rooms:[room],archive:{items:[],jobs:[],photoCounts:[]}};
@@ -66,6 +67,60 @@ assert.deepEqual(sent.at(-1),{type:'smart',action:'youtube-stop',roomId:'bedroom
 assert(text(ids['smart-details']).includes('창문 · 닫힘'));
 assert.equal(context.window.smartHomeView.windowStatus(room.window),'닫힘');
 assert(button('업로드 결과 확인'));assert(button('늦게 온 원본만 추가 편집'));
+// Sound output choice: only hosts that announce it show the box (the phone app does not).
+const outputSelect=()=>all(ids['smart-cards']).find(n=>n.attributes['aria-label']==='소리 나올 곳');
+assert(!outputSelect());
+state.playbackOutputs=true;
+room.youtubeSources[1].computerAudio=true;
+context.window.smartHomeView.render(state);
+assert.equal(outputSelect().value,'google','a room whose speaker can play music keeps the speaker until someone chooses');
+assert.deepEqual(outputSelect().children.map(option=>[option.value,option.textContent]),[['computer','컴퓨터'],['google','구글 스피커']]);
+button('소리만 듣기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'youtube-audio',roomId:'bedroom',itemId:'track'});
+button('화면 작게 띄우기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'youtube-video-google',roomId:'bedroom',itemId:'track'});
+assert(text(ids['smart-cards']).includes('구글 스피커: 소리만 듣기는 이 방에 연결한 스피커로 재생합니다.'));
+assert(button('Windows 소리 출력 설정'),'the existing Windows sound button stays');
+assert(!storage.has('youtube-output-bedroom'),'nothing is stored until a choice is made');
+outputSelect().value='computer';outputSelect().onchange();
+assert.equal(storage.get('youtube-output-bedroom'),'computer');
+assert.deepEqual([...storage.keys()].filter(key=>key.includes('output')),['youtube-output-bedroom'],'only the choice for this room is stored');
+assert.equal(outputSelect().value,'computer');
+button('소리만 듣기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'youtube-audio-computer',roomId:'bedroom',itemId:'track'});
+button('화면 작게 띄우기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'youtube-video',roomId:'bedroom',itemId:'track'});
+assert(text(ids['smart-cards']).includes('컴퓨터: 소리만 듣기는 YouTube Music을 브라우저에서 엽니다.'));
+assert(!text(ids['smart-cards']).includes('구글 스피커: 소리만 듣기는'));
+const sourceSelect=()=>all(ids['smart-cards']).find(n=>n.attributes['aria-label']==='연결한 영상·재생목록');
+sourceSelect().value='list';sourceSelect().onchange();
+assert.equal(outputSelect().value,'computer','the choice survives a redraw');
+assert(button('소리만 듣기').disabled&&!button('화면 작게 띄우기').disabled,'a plain YouTube link cannot be audio-only on the computer');
+assert(text(ids['smart-cards']).includes('컴퓨터에서 소리만 들으려면 YouTube Music 주소를 연결하세요.'));
+state.busy=true;context.window.smartHomeView.render(state);assert(outputSelect().disabled);state.busy=false;
+const savedPlayback=state.playback;
+state.playback={mode:'video',title:'영상 제목',state:'재생 중',room:null,output:'Windows 소리 출력 · 구글 스피커'};
+context.window.smartHomeView.render(state);
+assert(text(ids['smart-cards']).includes('작은 창 · Windows 소리 출력 · 구글 스피커 · 재생 중'));
+state.playback={mode:'video',title:'영상 제목',state:'재생 중',room:null};
+context.window.smartHomeView.render(state);
+assert(text(ids['smart-cards']).includes('작은 창 · Windows 소리 출력 · 재생 중'),'an older host without a label keeps the previous wording');
+state.playback=savedPlayback;
+// A room without a music-ready speaker starts on the computer, and a stored choice wins on the next start.
+const office={id:'office',name:'작업실',window:null,start:false,pause:false,home:false,roomClean:false,playMusic:false,
+  youtubeSources:[{id:'song',name:'곡',video:true,audio:true,computerAudio:true}]};
+state.rooms=[office];context.window.smartHomeView.render(state);
+assert.equal(outputSelect().value,'computer');
+assert(!button('소리만 듣기').disabled,'YouTube Music can be heard on the computer without a speaker');
+storage.set('youtube-output-office','google');context.window.smartHomeView.render(state);
+assert.equal(outputSelect().value,'google');
+assert(button('소리만 듣기').disabled,'the speaker route still needs a speaker that can play music');
+storage.set('youtube-output-office','elsewhere');context.window.smartHomeView.render(state);
+assert.equal(outputSelect().value,'computer','an unknown stored value is ignored');
+state.rooms=[room];state.playbackOutputs=false;storage.delete('youtube-output-bedroom');storage.delete('youtube-output-office');
+context.window.smartHomeView.render(state);
+{const s=all(ids['smart-cards']).find(n=>n.attributes['aria-label']==='연결한 영상·재생목록');s.value='track';s.onchange();}
+assert(!outputSelect());
 state.busy=true;context.window.smartHomeView.render(state);
 assert(button('시작').disabled&&ids['smart-settings'].disabled);
 assert(speakerSlider().disabled&&button('볼륨 적용').disabled&&button('음소거 해제').disabled);
@@ -127,8 +182,10 @@ const player={getPlayerState:()=>stopped?0:1,getPlaylist:()=>idsInQueue,getPlayl
 const tiny={window:{chrome:{webview:{postMessage:message=>playerMessages.push(message)}}}, location:{search:'?v=AbCdEfG1234&list=PLdemo12',origin:'https://minadesk.workstationhub'},
   document:{createElement:node,head:node()},URL,URLSearchParams,YT:{Player:function(_id,config){options=config;return player;}},
   setTimeout:()=>1,clearTimeout(){},setInterval:()=>2,clearInterval(){}};
-vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../ui/youtube/player.js'),'utf8'),tiny);
+const playerScript=fs.readFileSync(path.join(__dirname,'../ui/youtube/player.js'),'utf8');
+vm.runInNewContext(playerScript,tiny);
 tiny.window.onYouTubeIframeAPIReady();
+assert.equal(options.playerVars.autoplay,1,'the small window still starts by itself for the computer');
 options.events.onReady();
 options.events.onStateChange();
 assert.equal(activeIndex,1);
@@ -138,7 +195,13 @@ activeIndex=0;options.events.onStateChange();
 assert.equal(playerMessages.at(-1).video,'ZYXwVuT9876');
 stopped=true;options.events.onStateChange();
 assert.equal(playerMessages.at(-1).state,'ended');
-console.log('PASS YouTube player: linked start item, next video identity, ended state');
+for(const [search,expected] of [['?v=AbCdEfG1234&autoplay=0',0],['?v=AbCdEfG1234&autoplay=2',1]]) {
+  tiny.location.search=search;
+  vm.runInNewContext(playerScript,tiny);
+  tiny.window.onYouTubeIframeAPIReady();
+  assert.equal(options.playerVars.autoplay,expected,search);
+}
+console.log('PASS YouTube player: linked start item, next video identity, ended state, waiting for the output choice');
 state.busy=false;
 state.videoMode='clips10';
 state.archive.items=[
