@@ -43,11 +43,11 @@ namespace MinaDesk {
         internal static readonly string[] ClaudeEfforts={"앱 기본값","low","medium","high","xhigh","max"};
         internal static readonly string[] ClaudePermissions={"파일 고치기 허용","읽기만"};
         internal static readonly Dictionary<string,string> LinkNames=new Dictionary<string,string> {
-            {"web-work-cycle","업무 시작 사이트"},{"web-nblog","NBlog"},{"web-kmovement","KMovement"},
-            {"web-portfolio","포트폴리오"},{"web-ha","Home Assistant"},{"web-preview","배포 프리뷰"}
+            {"web-work-cycle","업무 시작 사이트"},{"web-nblog","내 사이트 1"},{"web-kmovement","내 사이트 2"},
+            {"web-portfolio","내 사이트 3"},{"web-ha","Home Assistant"},{"web-preview","배포 프리뷰"}
         };
         internal static readonly Dictionary<string,string> FolderNames=new Dictionary<string,string> {
-            {"folder-work","작업 폴더"},{"folder-me","ME 문서"},{"folder-skills","스킬 폴더"},{"folder-build","빌드 결과"}
+            {"folder-work","작업 폴더"},{"folder-me","내 폴더"},{"folder-skills","스킬 폴더"},{"folder-build","빌드 결과"}
         };
         static readonly Dictionary<string,string> BuiltInLinks=new Dictionary<string,string> {
             {"web-github","https://github.com/"},{"web-drive","https://drive.google.com/"},

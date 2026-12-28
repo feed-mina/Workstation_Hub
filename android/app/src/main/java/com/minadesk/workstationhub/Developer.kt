@@ -41,8 +41,8 @@ internal class DeveloperPreferences(private val prefs: SharedPreferences) {
         val MODELS = listOf("앱 기본 모델", "GPT-6.2 Sol", "GPT-6.2 Astra")
         val EFFORTS = listOf("앱 기본값", "Low", "Medium", "High", "Extra High")
         val LINK_NAMES = linkedMapOf(
-            "web-work-cycle" to "Work-cycle", "web-nblog" to "NBlog", "web-kmovement" to "KMovement",
-            "web-portfolio" to "포트폴리오", "web-ha" to "Home Assistant", "web-preview" to "배포 프리뷰"
+            "web-work-cycle" to "업무 시작 사이트", "web-nblog" to "내 사이트 1", "web-kmovement" to "내 사이트 2",
+            "web-portfolio" to "내 사이트 3", "web-ha" to "Home Assistant", "web-preview" to "배포 프리뷰"
         )
         val BUILT_IN_LINKS = mapOf(
             "web-work-cycle" to "https://work-cycle.evolvix.workers.dev/",
