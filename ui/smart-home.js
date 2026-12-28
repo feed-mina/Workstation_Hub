@@ -1,6 +1,6 @@
 (() => {
   let state=null,selected='',volumeInput=null;
-  const chosenDays={}, chosenSources=new Map(), volumeDrafts=new Map();
+  const chosenDays={}, chosenSources=new Map(), chosenOutputs=new Map(), volumeDrafts=new Map();
   try { selected=localStorage.getItem('smart-room')||''; } catch {}
   const labels={cleaning:'청소 중',docked:'충전대',returning:'복귀 중',paused:'일시정지',idle:'대기',error:'기기 확인 필요',playing:'재생 중',recording:'녹화 중',streaming:'스트리밍 중',running:'작동 중',open:'열림',closed:'닫힘',off:'꺼짐',on:'켜짐'};
   const text=value=>labels[value]||value;
@@ -128,6 +128,29 @@
     controls(panel,[open]);
     return panel;
   }
+  // Where YouTube sound should come out for this room. Kept in this screen's own storage on this PC.
+  // Until someone chooses, a room whose speaker can play music keeps sending "소리만 듣기" to that speaker.
+  function playbackOutput(node,room) {
+    const select=element('select');
+    select.setAttribute('aria-label','소리 나올 곳');
+    for(const [value,name] of [['computer','컴퓨터'],['google','구글 스피커']]) {
+      const option=element('option',name);
+      option.value=value;select.append(option);
+    }
+    let output=chosenOutputs.get(room.id);
+    if(output===undefined)try {output=localStorage.getItem('youtube-output-'+room.id);} catch {}
+    select.value=output==='google'||output==='computer'?output:room.playMusic===true?'google':'computer';
+    select.disabled=!!state.busy;
+    select.onchange=()=>{
+      chosenOutputs.set(room.id,select.value);
+      try {localStorage.setItem('youtube-output-'+room.id,select.value);} catch {}
+      render(state);
+      $('smart-cards').querySelector('select[aria-label="소리 나올 곳"]')?.focus();
+    };
+    const label=element('label','소리 나올 곳');
+    controls(node,[label,select]);
+    return select.value;
+  }
   function currentRoom() { return state?.rooms.find(room=>room.id===selected); }
   function windowStatus(sensor) {
     if(!sensor||!sensor.available)return status(sensor,'연결 전');
@@ -191,23 +214,30 @@
       };
       controls(music,[select,button('링크 제거','youtube-remove',true,source.id)]);
     } else music.append(element('small','보관함에서 영상이나 재생목록을 연 뒤 주소를 연결하세요.'));
+    const destination=state.playbackOutputs?playbackOutput(music,room):null;
+    const computerAudio=destination==='computer';
     const playback=state.playback;
-    const output=playback?.mode==='video'?'작은 창 · Windows 소리 출력':playback?.room?'구글 스피커 · '+playback.room:'구글 스피커';
+    const output=playback?.mode==='video'?'작은 창 · '+(playback.output||'Windows 소리 출력'):playback?.room?'구글 스피커 · '+playback.room:'구글 스피커';
     const now=element('div',null,'sensor-line');
     now.setAttribute('aria-label','지금 재생');
     now.append(element('b',playback?.title||(playback?'제목 확인 대기':'재생 중인 항목 없음'),'playback-title'));
     if(playback)now.append(element('p',output+' · '+playback.state));
     music.append(now);
     controls(music,[
-      button('화면 작게 띄우기','youtube-video',source?.video===true,source?.id),
-      button('소리만 듣기','youtube-audio',room.playMusic===true&&source?.audio===true,source?.id),
+      button('화면 작게 띄우기',destination==='google'?'youtube-video-google':'youtube-video',source?.video===true,source?.id),
+      button('소리만 듣기',computerAudio?'youtube-audio-computer':'youtube-audio',
+        computerAudio?source?.computerAudio===true:room.playMusic===true&&source?.audio===true,source?.id),
       button('정지','youtube-stop',state.stopPlayback===true)
     ]);
     if(source?.video===true||playback?.mode==='video') {
       music.append(element('small','작은 창의 소리를 구글 스피커로 들으려면 블루투스로 연결한 뒤 Windows 출력에서 스피커를 선택하고 음소거를 해제하세요.'));
       controls(music,[button('Windows 소리 출력 설정','youtube-output')]);
     }
-    if(source&&!source.audio)music.append(element('small','소리만 듣기에 사용할 YouTube Music 곡 또는 Music Assistant 재생목록의 주소를 연결하세요.'));
+    if(destination==='google')music.append(element('small','구글 스피커: 소리만 듣기는 이 방에 연결한 스피커로 재생합니다. 작은 창은 바로 재생하지 않으니 Windows 소리 출력에서 스피커를 고른 뒤 재생을 누르세요.'));
+    if(computerAudio&&source?.computerAudio)music.append(element('small','컴퓨터: 소리만 듣기는 YouTube Music을 브라우저에서 엽니다. 재생과 정지는 브라우저에서 하세요.'));
+    if(source&&!(computerAudio?source.computerAudio:source.audio))music.append(element('small',computerAudio?
+      '컴퓨터에서 소리만 들으려면 YouTube Music 주소를 연결하세요. 일반 유튜브는 작은 창에서 볼 수 있습니다.':
+      '소리만 듣기에 사용할 YouTube Music 곡 또는 Music Assistant 재생목록의 주소를 연결하세요.'));
     const sensors=card('집 상태','');
     sensors.append(element('div','창문 · '+windowStatus(room.window),'sensor-line'),element('div','건조기 · '+status(room.dryer,'연결 전'),'sensor-line'));
     if(room.camera||room.cameraPreview) sensors.append(element('div','CCTV · '+status(room.camera,'확인 불가'),'sensor-line'));

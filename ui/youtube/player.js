@@ -3,6 +3,7 @@
   const validVideo = /^[A-Za-z0-9_-]{11}$/;
   const video = query.get('v');
   const list = query.get('list');
+  const autoplay = query.get('autoplay') === '0' ? 0 : 1;
   const post = (state, id) => window.chrome?.webview?.postMessage({state, video:id || ''});
   const fail = () => {
     clearTimeout(loadTimeout);
@@ -47,7 +48,7 @@
       width:'100%', height:'100%',
       videoId:video || undefined,
       playerVars:{
-        origin:location.origin, autoplay:1, playsinline:1,
+        origin:location.origin, autoplay, playsinline:1,
         ...(list ? {listType:'playlist',list} : {})
       },
       events:{

@@ -26,11 +26,13 @@ namespace MinaDesk {
         readonly Dictionary<string,string> titles=new Dictionary<string,string>();
         readonly CancellationTokenSource lifetime=new CancellationTokenSource();
         readonly string video,playlist;
+        readonly bool googleOutput;
         string currentVideo;
         int titleRequest;
         bool closed;
         internal string PlaybackState {get;private set;}
         internal string CurrentTitle {get;private set;}
+        internal string OutputLabel {get;private set;}
 
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
         static extern int GetCurrentPackageFullName(ref uint length,System.Text.StringBuilder name);
@@ -47,11 +49,14 @@ namespace MinaDesk {
             }
         }
 
-        internal YouTubePlayerWindow(YouTubeSource source,Func<Task<CoreWebView2Environment>> environment,Action<string> openBrowser,Action changed) {
+        // googleOutput: the person chose the Google speaker, so playback waits until they pick it in Windows sound output.
+        internal YouTubePlayerWindow(YouTubeSource source,bool googleOutput,Func<Task<CoreWebView2Environment>> environment,Action<string> openBrowser,Action changed) {
             this.source=source;this.environment=environment;this.openBrowser=openBrowser;this.changed=changed;
+            this.googleOutput=googleOutput;
+            OutputLabel=googleOutput?"Windows 소리 출력 · 구글 스피커":"Windows 소리 출력 · 컴퓨터";
             if(!source.TryVideo(out video,out playlist))throw new ArgumentException("이 주소는 작은 창에서 재생할 수 없습니다.");
             Text="유튜브 작은 창 · Workstation Hub";
-            ClientSize=new Size(500,380);MinimumSize=new Size(480,375);
+            ClientSize=new Size(500,408);MinimumSize=new Size(480,403);
             StartPosition=FormStartPosition.CenterScreen;
             TopMost=true;MinimizeBox=false;MaximizeBox=false;
             BackColor=Color.FromArgb(22,54,43);ForeColor=Color.White;
@@ -65,7 +70,9 @@ namespace MinaDesk {
                 try { OpenSoundSettings(); }
                 catch(InvalidOperationException ex) { MessageBox.Show(this,ex.Message,"소리 출력 설정"); }
             };
-            Controls.Add(view);Controls.Add(caption);Controls.Add(output);Controls.Add(external);
+            var hint=new Label {Dock=DockStyle.Bottom,Height=28,TextAlign=ContentAlignment.MiddleCenter,AutoEllipsis=true,
+                Text=googleOutput?"블루투스로 연결한 구글 스피커를 고른 뒤 재생을 누르세요.":"소리는 Windows에서 선택한 출력으로 나옵니다."};
+            Controls.Add(view);Controls.Add(caption);Controls.Add(hint);Controls.Add(output);Controls.Add(external);
             SetState("재생 준비 중",null);
             Shown+=async(s,e)=>await Initialize();
         }
@@ -75,7 +82,7 @@ namespace MinaDesk {
                 var env=await environment();if(closed || IsDisposed)return;
                 await view.EnsureCoreWebView2Async(env);if(closed || IsDisposed)return;
                 var core=view.CoreWebView2;
-                var address=new UriBuilder("https",PlayerHost()) {Path="/player.html",Query="v="+(video??"")+"&list="+(playlist??"")};
+                var address=new UriBuilder("https",PlayerHost()) {Path="/player.html",Query="v="+(video??"")+"&list="+(playlist??"")+(googleOutput?"&autoplay=0":"")};
                 string page=address.Uri.AbsoluteUri;
                 core.SetVirtualHostNameToFolderMapping(address.Host,Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ui","youtube"),CoreWebView2HostResourceAccessKind.Deny);
                 core.Settings.AreHostObjectsAllowed=false;

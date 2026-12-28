@@ -75,6 +75,20 @@ namespace MinaDesk {
             return null;
         }
 
+        // The music.youtube.com page for a YouTube Music link, for listening on this computer.
+        // Music Assistant library IDs have no public page and stay on the speaker route.
+        internal string MusicBrowserAddress() {
+            string video,playlist;
+            if((Address??"").StartsWith("https://music.youtube.com/",StringComparison.Ordinal) && TryVideo(out video,out playlist))
+                return "https://music.youtube.com/"+(video==null?"playlist?list="+playlist:"watch?v="+video+(playlist==null?"":"&list="+playlist));
+            var match=MusicUri.Match(Address??"");
+            if(!match.Success || !Address.StartsWith("ytmusic",StringComparison.Ordinal))return null;
+            string id=Address.Substring(Address.LastIndexOf('/')+1);
+            if(match.Groups["type"].Value=="track")
+                return VideoId.IsMatch(id)?"https://music.youtube.com/watch?v="+id:null;
+            return PlaylistId.IsMatch(id) && id!="WL" && id!="LL"?"https://music.youtube.com/playlist?list="+id:null;
+        }
+
         internal string DefaultName() {
             string video,playlist;
             if(TryVideo(out video,out playlist))return (Address.StartsWith("https://music.youtube.com/",StringComparison.Ordinal)?"YouTube Music":"유튜브")+

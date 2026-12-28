@@ -84,9 +84,10 @@ namespace MinaDesk {
                 status=ha.Status,updatedUtc=ha.UpdatedUtc.HasValue?ha.UpdatedUtc.Value.ToString("o"):null,error,
                 connected=ha.UpdatedUtc.HasValue,busy=executing,archive=archive==null?null:archive.Snapshot(),
                 watch=config.WatchFolder,daily=config.DailyJobs,autoUpload=config.AutoUpload,capture=config.CaptureCamera,videoMode=config.VideoMode,
-                youtubeConnected=!String.IsNullOrEmpty(config.OAuthTokensProtected),
-                playback=player!=null?new {mode="video",state=player.PlaybackState,title=player.CurrentTitle,room=(string)null}:
-                    speakerRoom!=null?new {mode="speaker",state=speakerState,title=speakerTitle,room=speakerRoom.Name}:null,
+                // playbackOutputs tells the shared screen that this host can route sound; the phone app does not set it.
+                youtubeConnected=!String.IsNullOrEmpty(config.OAuthTokensProtected),playbackOutputs=true,
+                playback=player!=null?new {mode="video",state=player.PlaybackState,title=player.CurrentTitle,room=(string)null,output=player.OutputLabel}:
+                    speakerRoom!=null?new {mode="speaker",state=speakerState,title=speakerTitle,room=speakerRoom.Name,output=(string)null}:null,
                 stopPlayback=player!=null || speakerRoom!=null && ha.CanStopMusic(speakerRoom.Speaker),
                 rooms=config.Rooms.Select(r=> {
                     string playbackIssue=ha.MusicPlaybackIssue(r.Speaker);
@@ -100,7 +101,8 @@ namespace MinaDesk {
                         youtubeSources=YouTubeSource.ForRoom(r).Select(link=> {
                             string video,list,type;
                             return new {id=link.Id,name=link.Name,video=link.TryVideo(out video,out list),
-                                audio=link.MusicAddress(link.Id.StartsWith("legacy-",StringComparison.Ordinal),out type)!=null};
+                                audio=link.MusicAddress(link.Id.StartsWith("legacy-",StringComparison.Ordinal),out type)!=null,
+                                computerAudio=link.MusicBrowserAddress()!=null};
                         }).ToArray()
                     };
                 }).ToArray()
@@ -336,18 +338,28 @@ namespace MinaDesk {
                 links.Remove(source);SaveSources(room,links);return "선택한 링크를 제거했습니다.";
             }
             string video,list,type;
-            if(action=="youtube-video") {
+            if(action=="youtube-video" || action=="youtube-video-google") {
                 if(!source.TryVideo(out video,out list))throw new ArgumentException("작은 창에서 열 수 있는 유튜브 주소를 선택하세요.");
                 if(speakerRoom!=null && !await StopSpeaker())return "스피커가 정지한 뒤 작은 창을 다시 눌러 주세요.";
                 if(player!=null)player.Close();
-                var window=new YouTubePlayerWindow(source,environment,openYouTube,()=>{if(!disposed)changed();});
+                bool googleOutput=action=="youtube-video-google";
+                var window=new YouTubePlayerWindow(source,googleOutput,environment,openYouTube,()=>{if(!disposed)changed();});
                 player=window;
                 window.FormClosed+=(sender,args)=> {
                     if(player==window)player=null;
                     if(!disposed)changed();
                 };
                 window.Show();
-                return "유튜브 작은 창을 열었습니다. 소리는 Windows에서 선택한 출력으로 재생됩니다.";
+                return googleOutput?"유튜브 작은 창을 열었습니다. Windows 소리 출력에서 블루투스로 연결한 구글 스피커를 고른 뒤 재생을 누르세요.":
+                    "유튜브 작은 창을 열었습니다. 소리는 Windows에서 선택한 출력으로 재생됩니다.";
+            }
+            if(action=="youtube-audio-computer") {
+                string address=source.MusicBrowserAddress();
+                if(address==null)throw new ArgumentException("컴퓨터에서 소리만 들으려면 YouTube Music 링크를 선택하세요.");
+                if(speakerRoom!=null && !await StopSpeaker())return "스피커가 정지한 뒤 다시 눌러 주세요.";
+                openYouTube(address);
+                if(player!=null)player.Close();
+                return "YouTube Music을 브라우저에서 열었습니다. 재생과 정지는 브라우저에서 하세요.";
             }
             if(action=="youtube-audio") {
                 string address=source.MusicAddress(source.Id.StartsWith("legacy-",StringComparison.Ordinal),out type);
