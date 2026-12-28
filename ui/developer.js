@@ -330,11 +330,51 @@
   if(!list.length)cards.append(node('p','검색 결과 없음','dev-muted'));
   updateCards();
  }
+ // What a card currently points at, read from the state this screen already holds.
+ // text goes under the card name; detail (for example a full folder path) goes in the tooltip.
+ function cardValue(id){
+  if(!state)return null;
+  const summary=(text,detail=text)=>text?{text:String(text).replace(/\s+/g,' ').trim(),detail:String(detail)}:null;
+  const folder=value=>value?summary(value.replace(/[\\/]+$/,'').split(/[\\/]/).at(-1)||value,value):null;
+  if(id==='execution')return summary([state.model,state.effort].filter(Boolean).join(' · '));
+  if(id==='claude-execution')return state.claude?summary([state.claude.model,state.claude.permission].filter(Boolean).join(' · ')):null;
+  if(id==='project')return summary(state.project?.name,[state.project?.name,state.project?.repository||state.project?.folder].filter(Boolean).join(' · '));
+  if(id==='gh-branches')return state.branchBusy?summary('조회 중'):summary(state.branch);
+  if(['gh-pr','gh-files','gh-checks','gh-copy'].includes(id))return state.activePr?summary('#'+state.activePr):null;
+  if(id.startsWith('prompt-')){
+   const text=state.prompts?.[Number(id.slice(-1))-1]?.trim();
+   return summary(text||'미저장');
+  }
+  if(id==='saved-chats'){
+   const saved=(state.threads||[]).filter(Boolean).length;
+   return summary(saved?saved+'개 저장':'미등록');
+  }
+  if(id==='tool-focus')return summary(state.focus?'켜짐':'꺼짐');
+  if(id==='folder-project'||['tool-code','tool-terminal','tool-bash'].includes(id))return folder(state.project?.folder);
+  if(id==='folder-settings'){
+   const saved=(state.folders||[]).filter(item=>item.value);
+   return saved.length?summary(saved.length+'개 지정',saved.map(item=>item.label+' · '+item.value).join('\n')):null;
+  }
+  if(id.startsWith('folder-'))return folder(state.folders?.find(item=>item.id===id)?.value);
+  const linkId=id==='gh-preview'?'web-preview':id;
+  if(linkId.startsWith('web-')){
+   const address=state.links?.find(item=>item.id===linkId)?.value;
+   if(!address)return null;
+   try{const url=new URL(address);return summary(url.host+(url.pathname==='/'?'':url.pathname),address);}
+   catch{return summary(address);}
+  }
+  return null;
+ }
  function updateCards(){
   for(const item of $('dev-cards').querySelectorAll('button')){
    item.disabled=!state||state.running;
-   if(item.dataset.card==='execution'&&state)item.querySelector('small').textContent=state.model+' · '+state.effort;
-   if(item.dataset.card==='claude-execution'&&state?.claude)item.querySelector('small').textContent=state.claude.model+' · '+state.claude.permission;
+   const definition=groups[active].find(card=>card.id===item.dataset.card),caption=item.querySelectorAll('small')[0];
+   if(definition&&caption){
+    const value=cardValue(definition.id);
+    caption.textContent=value?.text??modes[definition.mode];
+    caption.className=value?'dev-card-value':definition.mode==='confirm'||definition.id==='gh-new-pr'?'dev-confirm':'';
+    item.title=definition.label+' · '+(value?.detail??modes[definition.mode]);
+   }
    if(item.dataset.card==='tool-focus')item.setAttribute('aria-pressed',String(state?.focus===true));
   }
  }

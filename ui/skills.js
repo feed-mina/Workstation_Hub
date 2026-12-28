@@ -8,6 +8,17 @@
  const current=()=>state?.projects.find(p=>p.id===state.selectedProjectId);
  const selected=()=>state?.catalog.find(s=>s.id===selectedId);
  const appName=target=>target==='gpt'?'GPT':'Claude';
+ // Drawn here as plain line art (a chat bubble for GPT, a spark for Claude); no image is loaded.
+ function appIcon(target){
+  const icon=node('span',null,'skill-key-icon');icon.setAttribute('aria-hidden','true');
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  for(const [name,value] of [['viewBox','0 0 24 24'],['fill','none'],['stroke','currentColor'],['stroke-width','1.8'],['stroke-linecap','round'],['stroke-linejoin','round'],['focusable','false']])svg.setAttribute(name,value);
+  const paths=target==='gpt'
+   ?['M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-2 2v-9.5A8.5 8.5 0 0 1 10.5 4h2a8.5 8.5 0 0 1 8.5 7.5Z','M7 11h.01M11.5 11h.01M16 11h.01']
+   :['M12 2v4m0 12v4M2 12h4m12 0h4M4.9 4.9l2.8 2.8m8.6 8.6 2.8 2.8M4.9 19.1l2.8-2.8m8.6-8.6 2.8-2.8','M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z'];
+  for(const d of paths){const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d',d);svg.append(path);}
+  icon.append(svg);return icon;
+ }
  const description=skill=>window.skillDescriptionsKo.describe(skill.name,skill.description);
  function projectPayload(extra={}){return {projectId:state?.selectedProjectId,...extra};}
  function request(type,detail={}){if(pending)return;pending=type;controls();post(type,detail);}
@@ -68,9 +79,9 @@
   el('skill-empty').textContent=current()?'스킬 버튼에서 설치된 스킬을 골라 등록하세요.':'＋에서 GitHub 또는 로컬 프로젝트를 추가한 뒤 스킬 버튼을 등록하세요.';
   if(!buttons.length)list.append(node('p','아직 등록한 스킬 버튼이 없습니다.','empty'));
   for(const button of buttons){
-   const key=node('button',null,'key skill-key');key.type='button';key.dataset.skillRun=button.id;
+   const key=node('button',null,'key skill-key');key.type='button';key.dataset.skillRun=button.id;key.dataset.aiTarget=button.target;
    const prepared=current()?.location==='cloud'||current()?.taskKind==='conversation';
-   const icon=node('span','✦','skill-key-icon');icon.setAttribute('aria-hidden','true');key.append(icon,node('b',button.label),node('small',`${appName(button.target)} · ${prepared?'요청 준비':button.skillId?'스킬 실행':'연결 확인'}${button.hasOverride?' · 위치 예외':''}`));
+   key.append(appIcon(button.target),node('b',button.label),node('small',`${appName(button.target)} · ${prepared?'요청 준비':button.skillId?'스킬 실행':'연결 확인'}${button.hasOverride?' · 위치 예외':''}`));
    key.setAttribute('aria-busy',String(state.runningId===button.id));key.title=button.skillName+' · '+appName(button.target);key.onclick=()=>run(button);grid.append(key);
    const row=node('div',null,'skill-saved-row'),info=node('div');info.append(node('b',button.label),node('small',`${button.skillName} · ${appName(button.target)}${button.skillId?'':' · 스킬 재연결 필요'}`));
    const actions=node('div',null,'skill-saved-actions');

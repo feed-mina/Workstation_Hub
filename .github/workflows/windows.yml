@@ -18,6 +18,7 @@ jobs:
           node tests/smart-ui.cjs
           node tests/hardware-ai-ui.cjs
           node tests/link-ui.cjs
+          node tests/card-values-ui.cjs
       - name: Remote-control approval and allow-list guards
         shell: pwsh
         run: ./tests/test-remote.ps1
