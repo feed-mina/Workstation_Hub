@@ -36,6 +36,10 @@ room.youtubeSources=[{id:'list',name:'유튜브 목록',video:true,audio:false},
 state.archive.jobs=[{id:'job',roomId:'bedroom',day:'2026-11-23',count:30,state:'review',detail:'Studio 확인 필요',extra:2}];
 context.window.smartHomeView.render(state);
 assert(!button('시작').disabled && !button('화면 작게 띄우기').disabled && button('소리만 듣기').disabled);
+assert(text(ids['smart-cards']).includes('블루투스로 연결한 뒤 Windows 출력에서 스피커를 선택'));
+assert(text(ids['smart-cards']).includes('소리만 듣기에 사용할 YouTube Music'));
+button('Windows 소리 출력 설정').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'youtube-output',roomId:'bedroom',itemId:null});
 const speakerSlider=()=>all(ids['smart-cards']).find(item=>item.type==='range');
 assert.equal(speakerSlider().value,'45');
 assert(text(ids['smart-cards']).includes('현재 볼륨 45% · 음소거'));
@@ -65,6 +69,54 @@ assert(button('업로드 결과 확인'));assert(button('늦게 온 원본만 �
 state.busy=true;context.window.smartHomeView.render(state);
 assert(button('시작').disabled&&ids['smart-settings'].disabled);
 assert(speakerSlider().disabled&&button('볼륨 적용').disabled&&button('음소거 해제').disabled);
+state.busy=false;
+room.reservationSetup=true;context.window.smartHomeView.render(state);
+assert(text(ids['smart-details']).includes('예약 재생에 쓸 구글 스피커와 음성 읽기 엔진을 고르세요.'));
+assert(!button('+ 추가'));
+button('예약 재생 설정').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart-settings',roomId:'bedroom'});
+room.reservationSetup=false;context.window.smartHomeView.render(state);
+assert(!text(ids['smart-details']).includes('예약 재생'));
+room.speaker.volume=null;
+room.speakerReservations={presetVolume:32,settingStatus:'적용 확인',workCycleReady:true,checkedAt:'12/05 11:24',canAdd:true,
+  home:[{id:'codex_daily_morning_0800',title:'아침 시작',time:'08:00',status:'켜짐',enabled:true,canToggle:true,canEdit:true,last:'12/04 08:00'},
+    {id:'codex_daily_break_1400',title:'잠깐 쉬기',time:'14:00',status:'꺼짐',enabled:false,canToggle:true},
+    {id:'codex_daily_study_2000',title:'공부 시작',time:'20:00',status:'확인 불가',enabled:null,canToggle:false}],
+  workCycle:[{title:'일본어 예약',at:'12/05 11:22',status:'sent',mode:'full'}]};
+context.window.smartHomeView.render(state);
+const unknownInput=all(ids['smart-cards']).find(item=>item.type==='number');
+assert(unknownInput&&!unknownInput.disabled&&unknownInput.value===''&&button('볼륨 적용').disabled);
+assert(text(ids['smart-cards']).includes('현재 볼륨 확인 불가'));
+unknownInput.value='101';unknownInput.oninput();assert(button('볼륨 적용').disabled);
+unknownInput.value='45';unknownInput.oninput();button('볼륨 적용').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'speaker-volume',roomId:'bedroom',itemId:'45'});
+const toggleFor=label=>all(ids['smart-details']).find(item=>item.attributes['aria-label']===label);
+button('+ 추가').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'speaker-routine-add',roomId:'bedroom',itemId:null});
+toggleFor('아침 시작 예약 시간 변경').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'speaker-routine-time',roomId:'bedroom',itemId:'codex_daily_morning_0800'});
+assert(toggleFor('공부 시작 예약 시간 변경').disabled);
+toggleFor('아침 시작 예약 끄기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'speaker-routine-off',roomId:'bedroom',itemId:'codex_daily_morning_0800'});
+toggleFor('잠깐 쉬기 예약 켜기').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'speaker-routine-on',roomId:'bedroom',itemId:'codex_daily_break_1400'});
+assert(toggleFor('공부 시작 예약 켜기').disabled);
+room.speaker.canSetVolume=false;state.busy=true;context.window.smartHomeView.render(state);
+assert(toggleFor('아침 시작 예약 끄기').disabled&&button('볼륨 적용').disabled);
+state.busy=false;context.window.smartHomeView.render(state);
+assert(all(ids['smart-cards']).find(item=>item.type==='number').disabled);
+assert(text(ids['smart-details']).includes('예약 안내 볼륨 32%'));
+assert(text(ids['smart-details']).includes('08:00 · 아침 시작'));
+assert(text(ids['smart-details']).includes('스피커로 전달됨'));
+assert(!text(ids['smart-details']).includes('음성 읽기 엔진을 고르세요'));
+room.speakerReservations.speechChosen=false;context.window.smartHomeView.render(state);
+assert(text(ids['smart-details']).includes('새 예약을 추가하려면 스마트홈 설정에서 음성 읽기 엔진을 고르세요.'));
+button('Work-Cycle 예약·볼륨 설정').onclick();
+assert.deepEqual(sent.at(-1),{type:'smart',action:'speaker-work-cycle',roomId:'bedroom',itemId:null});
+room.speakerReservations.workCycleReady=false;
+context.window.smartHomeView.render(state);
+assert(text(ids['smart-details']).includes('예약을 조회할 수 없습니다'));
+assert(!text(ids['smart-details']).includes('오늘 이후 예약이 없습니다'));
 console.log('PASS smart-home UI: capability gating, unknown sensor, mapped room action, review, late originals, busy controls');
 
 const playerMessages=[];

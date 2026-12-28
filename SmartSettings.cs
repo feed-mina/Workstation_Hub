@@ -57,6 +57,9 @@ namespace MinaDesk {
         public string OAuthClientProtected { get; set; }
         public string OAuthTokensProtected { get; set; }
         public List<RoomBinding> Rooms { get; set; }
+        // Chosen per PC for the reservation card; empty until the person picks them.
+        public string ReservationSpeaker { get; set; }
+        public string ReservationTts { get; set; }
         public SmartSettings() {
             HaAddress="http://127.0.0.1:8123";
             RunHour=8;

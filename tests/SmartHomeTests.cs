@@ -128,6 +128,121 @@ class SmartHomeTests {
             Check(calls==12,"no unintended command after failures");
         }
     }
+    static async Task SpeakerRoutines() {
+        const string speaker="media_player.test_speaker";
+        const string routine="codex_daily_morning_0800";
+        const string entity="automation.renamed_morning";
+        var settings=new SmartSettings { HaAddress="http://127.0.0.1:8123",HaTokenProtected=LocalData.Protect("test-token"),ReservationSpeaker=speaker };
+        var requests=new List<string>();
+        var state="on";
+        bool applies=true;
+        string posted=null;
+        var handler=new Handler { Run=async request=> {
+            var path=request.RequestUri.AbsolutePath;
+            if(request.Method==HttpMethod.Post) {
+                requests.Add(path);posted=await request.Content.ReadAsStringAsync();
+                if(applies)state=path.EndsWith("turn_on",StringComparison.Ordinal)?"on":"off";
+                return Json("[]");
+            }
+            if(path=="/api/states")return Json(LocalData.Encode(new[]{new {
+                entity_id=entity,state,attributes=new {id=routine,last_triggered="2026-12-06T08:00:00+09:00"}
+            }}));
+            return Json("[{\"domain\":\"automation\",\"services\":{\"turn_on\":{},\"turn_off\":{}}}]");
+        }};
+        using(var client=new HomeAssistantClient(handler)) {
+            var token=CancellationToken.None;
+            await client.Refresh(settings,token);
+            var unchosen=new SmartSettings { HaAddress=settings.HaAddress,HaTokenProtected=settings.HaTokenProtected };
+            Check(new SpeakerReservations().Build(client,unchosen,speaker,DateTimeOffset.UtcNow)==null && !SpeakerReservations.AppliesTo(unchosen,speaker)
+                && !SpeakerReservations.AppliesTo(unchosen,null) && !SpeakerReservations.AppliesTo(unchosen,""),"no reservation card exists until a speaker is chosen on this PC");
+            await Reject(()=>SpeakerReservations.SetRoutine(client,unchosen,speaker,routine,false,token),"routines cannot be toggled before a speaker is chosen");
+            Check(new SpeakerReservations().Build(client,settings,"media_player.other",DateTimeOffset.UtcNow)==null,"only the chosen speaker's room shows the card");
+            var card=LocalData.Encode(new SpeakerReservations().Build(client,settings,speaker,DateTimeOffset.UtcNow));
+            Check(card.Contains(routine)&&card.Contains("\"enabled\":true")&&card.Contains("\"canToggle\":true"),"the visible routine exposes a confirmed state and a toggle");
+            await SpeakerReservations.SetRoutine(client,settings,speaker,routine,false,token);
+            var payload=LocalData.Decode<Dictionary<string,object>>(posted);
+            Check(requests.Single()=="/api/services/automation/turn_off"&&Equals(payload["entity_id"],entity)&&Equals(payload["stop_actions"],false)
+                && client.Find(entity).State=="off","disable follows the stable ID after a rename, preserves running actions and checks the new state");
+            await SpeakerReservations.SetRoutine(client,settings,speaker,routine,true,token);
+            payload=LocalData.Decode<Dictionary<string,object>>(posted);
+            Check(requests.Last()=="/api/services/automation/turn_on"&&!payload.ContainsKey("stop_actions")&&client.Find(entity).State=="on","enable checks the refreshed Home Assistant state");
+            await SpeakerReservations.SetRoutine(client,settings,speaker,routine,true,token);
+            await Reject(()=>SpeakerReservations.SetRoutine(client,settings,speaker,"arbitrary_automation",false,token),"unlisted automation is rejected");
+            await Reject(()=>SpeakerReservations.SetRoutine(client,settings,"media_player.other",routine,false,token),"another room's speaker cannot toggle the routines");
+            Check(requests.Count==2,"repeated requests and rejected targets do not send commands");
+            applies=false;
+            await Reject(()=>SpeakerReservations.SetRoutine(client,settings,speaker,routine,false,token),"a successful HTTP response without the requested state does not report success");
+            client.UpdatedUtc=DateTime.UtcNow.AddMinutes(-1);
+            await Reject(()=>SpeakerReservations.SetRoutine(client,settings,speaker,routine,false,token),"stale state blocks a routine toggle");
+            Check(requests.Count==3,"stale actions do not call Home Assistant");
+        }
+    }
+    static async Task EditSpeakerRoutines() {
+        const string speaker="media_player.test_speaker";
+        const string tts="tts.test_engine";
+        const string morningId="codex_daily_morning_0800";
+        const string morningEntity="automation.renamed_morning";
+        const string configRoute="/api/config/automation/config/";
+        var config=new Dictionary<string,string> {{morningId,
+            "{\"alias\":\"기존 아침 안내\",\"trigger\":[{\"platform\":\"time\",\"at\":\"08:00:00\",\"id\":\"fixed\"}],"+
+            "\"action\":[{\"action\":\"script.existing\"}],\"initial_state\":false,\"mode\":\"queued\"}"}};
+        var entities=new Dictionary<string,string> {{morningId,morningEntity}};
+        bool morningEnabled=false;
+        int writes=0;
+        var handler=new Handler { Run=async request=> {
+            var path=request.RequestUri.AbsolutePath;
+            if(path.StartsWith(configRoute,StringComparison.Ordinal)) {
+                string id=path.Substring(configRoute.Length);
+                if(request.Method==HttpMethod.Post) {
+                    writes++;config[id]=await request.Content.ReadAsStringAsync();
+                    if(!entities.ContainsKey(id))entities[id]="automation.custom_announcement";
+                    else if(id==morningId)morningEnabled=true;
+                    return Json("{\"result\":\"ok\"}");
+                }
+                string body;
+                return config.TryGetValue(id,out body)?Json(body):Json("{}",404);
+            }
+            if(path=="/api/config")return Json("{\"time_zone\":\"Asia/Seoul\"}");
+            if(path=="/api/services/automation/turn_off"){morningEnabled=false;return Json("[]");}
+            if(path=="/api/states") {
+                var states=entities.Select(item=>(object)new {
+                    entity_id=item.Value,state=item.Key==morningId&&!morningEnabled?"off":"on",
+                    attributes=new {id=item.Key,friendly_name=item.Key==morningId?"기존 아침 안내":"새 안내"}
+                }).ToList();
+                states.Add(new {entity_id=speaker,state="off",attributes=new {supported_features=12}});
+                states.Add(new {entity_id=tts,state="ready",attributes=new {}});
+                return Json(LocalData.Encode(states));
+            }
+            return Json("[{\"domain\":\"automation\",\"services\":{\"turn_on\":{},\"turn_off\":{}}},"+
+                "{\"domain\":\"media_player\",\"services\":{\"volume_set\":{},\"volume_mute\":{}}},{\"domain\":\"tts\",\"services\":{\"speak\":{}}}]");
+        }};
+        var settings=new SmartSettings {HaAddress="http://127.0.0.1:8123",HaTokenProtected=LocalData.Protect("test-token"),ReservationSpeaker=speaker,ReservationTts=tts};
+        using(var client=new HomeAssistantClient(handler)) {
+            var token=CancellationToken.None;
+            var schedules=new SpeakerReservations();
+            await client.Refresh(settings,token);
+            await schedules.RefreshTimes(client,settings,token);
+            Check(LocalData.Encode(schedules.Build(client,settings,speaker,DateTimeOffset.UtcNow)).Contains("\"time\":\"08:00\""),"the list reads the actual Home Assistant time");
+            var original=await schedules.ReadEditTime(client,settings,speaker,morningId,token);
+            await schedules.SaveDaily(client,settings,speaker,morningId,original,new TimeSpan(8,25,0),null,null,token);
+            Check(config[morningId].Contains("08:25:00")&&config[morningId].Contains("script.existing")&&config[morningId].Contains("\"mode\":\"queued\"")
+                &&config[morningId].Contains("\"initial_state\":false")&&client.Find(morningEntity).State=="off","time edit preserves actions and restores the enabled state after reload");
+            await Reject(()=>schedules.SaveDaily(client,settings,speaker,morningId,original,new TimeSpan(9,0,0),null,null,token),"a stale editor does not overwrite a newer time");
+            await Reject(()=>schedules.SaveDaily(client,settings,speaker,null,null,new TimeSpan(9,0,0),"시험","{{ states }}",token),"custom text is treated as an announcement, not a template");
+            var silent=new SmartSettings {HaAddress=settings.HaAddress,HaTokenProtected=settings.HaTokenProtected,ReservationSpeaker=speaker};
+            Check(LocalData.Encode(schedules.Build(client,silent,speaker,DateTimeOffset.UtcNow)).Contains("\"canAdd\":false,\"speechChosen\":false"),"adding stays off until a speech engine is chosen");
+            await Reject(()=>schedules.SaveDaily(client,silent,speaker,null,null,new TimeSpan(19,5,0),"새 안내","정리할 시간입니다.",token),"a routine cannot be added without a chosen speech engine");
+            Check(writes==1,"a rejected routine is not written to Home Assistant");
+            await schedules.SaveDaily(client,settings,speaker,null,null,new TimeSpan(19,5,0),"새 안내","정리할 시간입니다.",token);
+            var custom=config.Single(item=>item.Key.StartsWith("wsh_speaker_daily_",StringComparison.Ordinal));
+            Check(writes==2&&custom.Value.Contains("19:05:00")&&custom.Value.Contains("tts.speak")&&custom.Value.Contains("정리할 시간입니다.")
+                &&custom.Value.Contains("work_cycle_speaker_volume")&&custom.Value.Contains(speaker)&&custom.Value.Contains(tts),"the new routine stores a daily Korean announcement using scheduled volume");
+            var afterRestart=new SpeakerReservations();
+            await afterRestart.RefreshTimes(client,settings,token);
+            var card=LocalData.Encode(afterRestart.Build(client,settings,speaker,DateTimeOffset.UtcNow));
+            Check(card.Contains("08:25")&&card.Contains("19:05")&&card.Contains(custom.Key),"edited and newly added schedule times survive a Hub restart");
+        }
+    }
     static void PlaybackLinks() {
         var room=new RoomBinding {Classic="https://youtu.be/AbCdEfG1234?list=PLdemo12&si=ignored",Pop="https://www.youtube.com/watch?v=AbCdEfG1234&list=PLdemo12"};
         var links=YouTubeSource.ForRoom(room).ToList();
@@ -284,7 +399,7 @@ class SmartHomeTests {
 
     static int Main(string[] args) {
         string folder=Path.Combine(Path.GetTempPath(),"Hub-smart-test-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(folder);
-        try { PlaybackLinks();Ha().GetAwaiter().GetResult();RoomChoices().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }
+        try { PlaybackLinks();Ha().GetAwaiter().GetResult();RoomChoices().GetAwaiter().GetResult();SpeakerRoutines().GetAwaiter().GetResult();EditSpeakerRoutines().GetAwaiter().GetResult();Youtube(folder).GetAwaiter().GetResult();Archive(folder,args.Length>0?args[0]:null).GetAwaiter().GetResult();Console.WriteLine("RESULT "+passed+" checks passed");return 0; }
         catch(Exception ex) { Console.Error.WriteLine(ex);return 1; }
     }
 }

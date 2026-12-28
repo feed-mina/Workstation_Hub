@@ -17,7 +17,7 @@ namespace MinaDesk {
         internal int Features;
         internal Dictionary<string,object> Attributes;
         internal bool Available { get { return State!="unavailable" && State!="unknown"; } }
-        object Attribute(string key) {
+        internal object Attribute(string key) {
             object value;
             return Attributes!=null && Attributes.TryGetValue(key,out value)?value:null;
         }
@@ -72,6 +72,8 @@ namespace MinaDesk {
                 if(data!=null) request.Content=new StringContent(LocalData.Encode(data),Encoding.UTF8,"application/json");
                 using(var response=await client.SendAsync(request,token)) {
                     if(response.StatusCode==HttpStatusCode.Unauthorized) throw new InvalidOperationException("Home Assistant 연결 토큰을 확인하세요.");
+                    if(response.StatusCode==HttpStatusCode.Forbidden && path.StartsWith("config/automation/config/",StringComparison.Ordinal))
+                        throw new InvalidOperationException("Home Assistant 관리자 계정의 연결 토큰으로 집 자동화를 편집하세요.");
                     if(!response.IsSuccessStatusCode) throw new InvalidOperationException("Home Assistant 응답 오류 · "+(int)response.StatusCode);
                     return LocalData.Decode<object>(await response.Content.ReadAsStringAsync());
                 }
@@ -118,7 +120,7 @@ namespace MinaDesk {
             if(String.IsNullOrEmpty(id))return "이 방에서 사용할 구글 스피커를 선택하세요.";
             var entity=Find(id);
             if(!IsReady(entity))return "선택한 스피커의 Home Assistant 연결을 확인하세요.";
-            if(!Services.Contains("music_assistant.play_media"))return "Home Assistant에 Music Assistant를 연결하세요.";
+            if(!Services.Contains("music_assistant.play_media"))return "소리만 듣기를 사용하려면 Home Assistant에 Music Assistant를 연결하고 YouTube Music 제공자와 스피커를 설정하세요.";
             if(!entity.IsMusicAssistantSpeaker)return "방과 기기에서 Music Assistant 표시가 있는 스피커를 선택하세요.";
             if(!SpeakerSupports(id,512,"music_assistant.play_media") || !CanStopMusic(id))
                 return "이 스피커의 재생과 정지 기능을 Music Assistant에서 확인하세요.";
@@ -144,7 +146,7 @@ namespace MinaDesk {
             var entity=Find(id);
             return IsReady(entity) && (entity.Features & feature)!=0;
         }
-        bool IsReady(HaEntity entity) {
+        internal bool IsReady(HaEntity entity) {
             return UpdatedUtc.HasValue && DateTime.UtcNow-UpdatedUtc.Value<TimeSpan.FromSeconds(20) && entity!=null && entity.Available;
         }
         bool LightReady(HaEntity entity,string service) {

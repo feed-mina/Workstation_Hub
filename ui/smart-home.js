@@ -1,5 +1,5 @@
 (() => {
-  let state=null,selected='';
+  let state=null,selected='',volumeInput=null;
   const chosenDays={}, chosenSources=new Map(), volumeDrafts=new Map();
   try { selected=localStorage.getItem('smart-room')||''; } catch {}
   const labels={cleaning:'청소 중',docked:'충전대',returning:'복귀 중',paused:'일시정지',idle:'대기',error:'기기 확인 필요',playing:'재생 중',recording:'녹화 중',streaming:'스트리밍 중',running:'작동 중',open:'열림',closed:'닫힘',off:'꺼짐',on:'켜짐'};
@@ -33,34 +33,100 @@
     const actual=Number.isInteger(speaker.volume)?speaker.volume:null;
     const key=room.id+'|'+speaker.id;
     const row=element('div',null,'device-controls speaker-volume');
-    const current=actual===null?'현재 볼륨 확인 중':'현재 볼륨 '+actual+'%';
+    const current=actual===null?'현재 볼륨 확인 불가':'현재 볼륨 '+actual+'%';
     const label=element('label',null);
     const description=element('span',current+(speaker.muted?' · 음소거':''));
     label.append(description);
     row.append(label);
-    if(speaker.canSetVolume) {
-      const slider=element('input');
-      slider.type='range';slider.min='0';slider.max='100';slider.step='1';
-      slider.setAttribute('aria-label','구글 스피커 볼륨');
-      slider.value=String(volumeDrafts.get(key)??actual??45);
-      slider.disabled=!!state.busy;
-      const apply=element('button','볼륨 적용');
-      const showValue=()=>{
-        description.textContent=current+(speaker.muted?' · 음소거':'')+' · 설정 '+slider.value+'%';
-      };
-      showValue();
-      slider.oninput=()=>{volumeDrafts.set(key,Number(slider.value));showValue();};
-      label.append(slider);
-      apply.disabled=!!state.busy;
-      apply.onclick=()=>{
-        volumeDrafts.delete(key);
-        press(apply);
-        request('speaker-volume',slider.value);
-      };
-      row.append(apply);
-    }
+    const input=volumeInput=element('input');
+    input.type=actual===null?'number':'range';input.min='0';input.max='100';input.step='1';
+    input.setAttribute('aria-label','구글 스피커 설정 볼륨 (%)');
+    input.placeholder='0~100';
+    const valid=value=>/^\d{1,3}$/.test(value)&&Number(value)<=100;
+    const draft=volumeDrafts.get(key);
+    input.value=String((actual===null||valid(draft)?draft:null)??actual??'');
+    input.disabled=!!state.busy||!speaker.canSetVolume;
+    const apply=element('button','볼륨 적용');
+    const showValue=()=>{
+      description.textContent=current+(speaker.muted?' · 음소거':'')+(valid(input.value)?' · 설정 '+input.value+'%':' · 설정할 볼륨 (%)');
+      apply.disabled=input.disabled||!valid(input.value);
+    };
+    showValue();
+    input.oninput=()=>{volumeDrafts.set(key,input.value);showValue();};
+    label.append(input);
+    apply.onclick=()=>{
+      if(apply.disabled)return;
+      volumeDrafts.delete(key);
+      press(apply);
+      request('speaker-volume',input.value);
+    };
+    row.append(apply);
     if(speaker.canUnmute)row.append(button('음소거 해제','speaker-unmute'));
     node.append(row);
+    if(!speaker.canSetVolume)node.append(element('small',speaker.available?'Home Assistant에서 볼륨 조절 지원을 확인하세요.':'Home Assistant에서 스피커 연결을 확인하세요.'));
+  }
+  const reservationStatuses={scheduled:'예약됨',waiting:'전달 대기',sent:'스피커로 전달됨',missed:'시간 지남',expired:'공유 만료',
+    expires_before:'예약 전 공유 만료',revoked:'공유 해제'};
+  const reservationModes={full:'전체',summary5:'요약 5분',summary10:'요약 10분'};
+  function reservationRow(list,title,detail,actions=[]) {
+    const row=element('li',null,actions.length?'sensor-line speaker-routine':'sensor-line');
+    const description=element('div');
+    description.append(element('b',title),element('small',detail));
+    row.append(description);
+    if(actions.length) {
+      const buttons=element('div',null,'speaker-routine-actions');
+      buttons.append(...actions);
+      row.append(buttons);
+    }
+    list.append(row);
+  }
+  function reservationsCard(room) {
+    const data=room.speakerReservations;
+    if(!data)return null;
+    const panel=card('예약 재생','한국 시간 · 집 자동화와 Work-Cycle');
+    const actual=Number.isInteger(room.speaker?.volume)?room.speaker.volume+'%':'확인 불가';
+    const preset=Number.isInteger(data.presetVolume)?data.presetVolume+'%':'확인 불가';
+    panel.append(element('p','예약 안내 볼륨 '+preset+(preset==='확인 불가'?'':' · '+data.settingStatus)),
+      element('p','스피커 현재 볼륨 '+actual+(room.speaker?.muted?' · 음소거':'')));
+    controls(panel,[button('Work-Cycle 예약·볼륨 설정','speaker-work-cycle')]);
+    const heading=element('div',null,'row');
+    heading.append(element('h3','집 자동화 · 매일'),button('+ 추가','speaker-routine-add',data.canAdd===true));
+    panel.append(heading);
+    if(data.speechChosen===false)panel.append(element('small','새 예약을 추가하려면 스마트홈 설정에서 음성 읽기 엔진을 고르세요.'));
+    const daily=element('ul',null,'speaker-reservation-list');
+    for(const row of data.home||[]) {
+      const enabled=row.enabled===true;
+      const label=enabled?'끄기':'켜기';
+      const toggle=button(label,enabled?'speaker-routine-off':'speaker-routine-on',Boolean(row.id)&&row.canToggle===true,row.id);
+      toggle.setAttribute('aria-label',row.title+' 예약 '+label);
+      const edit=button('시간 변경','speaker-routine-time',row.canEdit===true,row.id);
+      edit.setAttribute('aria-label',row.title+' 예약 시간 변경');
+      reservationRow(daily,(row.time||'시간 확인 불가')+' · '+row.title,
+        [row.status,row.next?'다음 '+row.next:'',row.last?'마지막 실행 시작 '+row.last:'실행 기록 확인 불가'].filter(Boolean).join(' · '),[edit,toggle]);
+    }
+    panel.append(daily.children.length?daily:element('p','반복 안내를 확인할 수 없습니다.'));
+    if((data.home||[]).some(row=>!row.time))
+      panel.append(element('small','시간을 불러오려면 Home Assistant 관리자 연결을 확인하세요.'));
+    panel.append(element('h3','Work-Cycle · 회의록 예약'));
+    const reports=element('ul',null,'speaker-reservation-list');
+    if(data.workCycleReady) {
+      for(const row of data.workCycle||[])reservationRow(reports,row.at+' · '+row.title,
+        [reservationStatuses[row.status]||'상태 미확인',reservationModes[row.mode],row.sentAt?'전달 '+row.sentAt:''].filter(Boolean).join(' · '));
+      panel.append(reports.children.length?reports:element('p','오늘 이후 예약이 없습니다.'));
+      if(data.checkedAt)panel.append(element('small','마지막 조회 '+data.checkedAt+' KST'));
+      if(data.truncated)panel.append(element('small','최근 예약 30개를 표시합니다. 전체 목록은 Work-Cycle에서 확인하세요.'));
+    } else panel.append(element('p','Work-Cycle 예약을 조회할 수 없습니다. 연결 상태를 확인하거나 Work-Cycle에서 확인하세요.'));
+    panel.append(element('small','실행 시작과 스피커 전달은 실제 음성 재생 확인과 구분됩니다.'));
+    return panel;
+  }
+  function reservationSetupCard(room) {
+    const panel=card('예약 재생','예약 재생에 쓸 구글 스피커와 음성 읽기 엔진을 고르세요.');
+    panel.append(element('small','고른 스피커를 연결한 방에 예약 재생 카드가 나옵니다. 고른 값은 이 PC에만 저장합니다.'));
+    const open=element('button','예약 재생 설정');
+    open.disabled=!!state.busy;
+    open.onclick=()=>send('smart-settings',{roomId:room.id});
+    controls(panel,[open]);
+    return panel;
   }
   function currentRoom() { return state?.rooms.find(room=>room.id===selected); }
   function windowStatus(sensor) {
@@ -68,6 +134,8 @@
     return sensor.state==='on'?'열림':sensor.state==='off'?'닫힘':text(sensor.state);
   }
   function render(snapshot) {
+    const refocusVolume=volumeInput && document.activeElement===volumeInput;
+    volumeInput=null;
     if(!snapshot) { state=null;return; }
     state=snapshot;
     $('smart-settings').disabled=!!state.busy;
@@ -93,6 +161,7 @@
     if(!room.roomClean)vacuum.append(element('small','방별 청소는 HA에서 검증한 스크립트를 연결하면 켜집니다.'));
     const speaker=room.speaker;
     const music=card('구글 스피커 연결',speaker?speaker.name+' · '+status(speaker,'연결 전'):'이 방에 연결된 스피커 없음');
+    speakerControls(music,room);
     if(room.playbackIssue) {
       music.append(element('p',room.playbackIssue));
       const connect=element('button','이 방 스피커 설정');
@@ -100,7 +169,6 @@
       connect.onclick=()=>send('smart-settings',{roomId:room.id});
       controls(music,[connect]);
     }
-    speakerControls(music,room);
     const sources=room.youtubeSources||[];
     let stored=chosenSources.get(room.id);
     if(stored===undefined)try {stored=localStorage.getItem('youtube-source-'+room.id);} catch {}
@@ -124,7 +192,7 @@
       controls(music,[select,button('링크 제거','youtube-remove',true,source.id)]);
     } else music.append(element('small','보관함에서 영상이나 재생목록을 연 뒤 주소를 연결하세요.'));
     const playback=state.playback;
-    const output=playback?.mode==='video'?'미니PC 작은 창':playback?.room?'구글 스피커 · '+playback.room:'구글 스피커';
+    const output=playback?.mode==='video'?'작은 창 · Windows 소리 출력':playback?.room?'구글 스피커 · '+playback.room:'구글 스피커';
     const now=element('div',null,'sensor-line');
     now.setAttribute('aria-label','지금 재생');
     now.append(element('b',playback?.title||(playback?'제목 확인 대기':'재생 중인 항목 없음'),'playback-title'));
@@ -135,7 +203,11 @@
       button('소리만 듣기','youtube-audio',room.playMusic===true&&source?.audio===true,source?.id),
       button('정지','youtube-stop',state.stopPlayback===true)
     ]);
-    if(source&&!source.audio)music.append(element('small','스피커에서 들으려면 YouTube Music 주소를 연결하세요.'));
+    if(source?.video===true||playback?.mode==='video') {
+      music.append(element('small','작은 창의 소리를 구글 스피커로 들으려면 블루투스로 연결한 뒤 Windows 출력에서 스피커를 선택하고 음소거를 해제하세요.'));
+      controls(music,[button('Windows 소리 출력 설정','youtube-output')]);
+    }
+    if(source&&!source.audio)music.append(element('small','소리만 듣기에 사용할 YouTube Music 곡 또는 Music Assistant 재생목록의 주소를 연결하세요.'));
     const sensors=card('집 상태','');
     sensors.append(element('div','창문 · '+windowStatus(room.window),'sensor-line'),element('div','건조기 · '+status(room.dryer,'연결 전'),'sensor-line'));
     if(room.camera||room.cameraPreview) sensors.append(element('div','CCTV · '+status(room.camera,'확인 불가'),'sensor-line'));
@@ -177,6 +249,10 @@
     }
     if(!items.length&&!photos.length)archive.append(element('p','가져온 영상이 없습니다. U+ 앱에서 갤러리에 저장한 파일을 전송 폴더에 넣거나 직접 선택하세요.','archive-note'));
     cards.append(vacuum,music);
+    if(refocusVolume && volumeInput && !volumeInput.disabled)volumeInput.focus({preventScroll:true});
+    const reservations=reservationsCard(room);
+    if(reservations)details.append(reservations);
+    else if(room.reservationSetup)details.append(reservationSetupCard(room));
     details.append(archive,sensors);
   }
   $('smart-settings').onclick=()=>send('smart-settings');

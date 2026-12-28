@@ -17,6 +17,7 @@ namespace MinaDesk {
         readonly System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer { Interval=6000 };
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly YouTubeArchive youtube=new YouTubeArchive();
+        readonly SpeakerReservations reservations=new SpeakerReservations();
         HomeAssistantClient ha=new HomeAssistantClient();
         ArchiveEngine archive;
         SmartSettings config;
@@ -54,6 +55,9 @@ namespace MinaDesk {
                 var current=ha;var configuration=config;
                 await current.Refresh(configuration,stop.Token);
                 if(disposed || current!=ha || configuring)return;
+                if(configuration.Rooms.Any(room=>SpeakerReservations.AppliesTo(configuration,room.Speaker)))
+                    await reservations.RefreshTimes(current,configuration,stop.Token);
+                if(disposed || current!=ha || configuring)return;
                 UpdateSpeaker();
                 if(settingsOwner!=null || executing)return;
                 if(config.CaptureCamera && archive!=null) {
@@ -74,6 +78,8 @@ namespace MinaDesk {
             finally { polling=false;if(!disposed) { changed();OpenPendingSettings(); } }
         }
         internal object Snapshot() {
+            // Until a room shows the card, every room with a speaker asks for the reservation speaker.
+            bool reservationRoom=config.Rooms.Any(r=>SpeakerReservations.AppliesTo(config,r.Speaker));
             return new {
                 status=ha.Status,updatedUtc=ha.UpdatedUtc.HasValue?ha.UpdatedUtc.Value.ToString("o"):null,error,
                 connected=ha.UpdatedUtc.HasValue,busy=executing,archive=archive==null?null:archive.Snapshot(),
@@ -86,6 +92,8 @@ namespace MinaDesk {
                     string playbackIssue=ha.MusicPlaybackIssue(r.Speaker);
                     return new {
                         id=r.Id,name=r.Name,vacuum=ha.View(r.Vacuum),speaker=ha.SpeakerView(r.Speaker),window=ha.View(r.Window),dryer=ha.View(r.Dryer),camera=ha.View(r.Camera),
+                        speakerReservations=reservations.Build(ha,config,r.Speaker,DateTimeOffset.UtcNow),
+                        reservationSetup=!reservationRoom && !String.IsNullOrEmpty(r.Speaker),
                         lamp=ha.LampView(r.Lamp),ac=ha.ClimateView(r.Climate),cameraPreview=!String.IsNullOrEmpty(r.Camera),
                         start=ha.Can(r.Vacuum,8192),pause=ha.Can(r.Vacuum,4),home=ha.Can(r.Vacuum,16),roomClean=ha.ScriptReady(r.CleanScript),
                         playMusic=playbackIssue==null,playbackIssue,
@@ -159,6 +167,19 @@ namespace MinaDesk {
         async Task<string> ExecuteOne(Form owner,string action,string roomId,string id) {
             var room=config.Rooms.FirstOrDefault(r=>r.Id==roomId);
             if(room==null)throw new InvalidOperationException("설정에서 방을 선택하세요.");
+            if(action=="speaker-routine-on" || action=="speaker-routine-off") {
+                await WaitForPoll();
+                return await SpeakerReservations.SetRoutine(ha,config,room.Speaker,id,action=="speaker-routine-on",stop.Token);
+            }
+            if(action=="speaker-routine-add")return await EditDailyRoutine(owner,room,null);
+            if(action=="speaker-routine-time") {
+                if(String.IsNullOrWhiteSpace(id))throw new ArgumentException("시간을 변경할 예약을 선택하세요.");
+                return await EditDailyRoutine(owner,room,id);
+            }
+            if(action=="speaker-work-cycle") {
+                Process.Start(new ProcessStartInfo(DeveloperCalendar.WorkCycleOrigin+"/meetings/list"){UseShellExecute=true});
+                return "Work-Cycle 예약 재생과 스피커 설정을 열었습니다.";
+            }
             if(action!=null && action.StartsWith("youtube-",StringComparison.Ordinal))return await ExecuteYouTube(owner,room,action,id);
             if(new[]{"import","date","prepare","prepare-extra","retry","upload","resolve-upload","open-job"}.Contains(action) && archive==null)throw new IOException(error);
             if(new[]{"retry","upload","resolve-upload","open-job","prepare-extra"}.Contains(action) && !archive.Jobs.Any(j=>j.Id==id && j.RoomId==roomId))throw new ArgumentException("선택한 방의 영상 작업을 확인하세요.");
@@ -232,7 +253,43 @@ namespace MinaDesk {
             string device=action.StartsWith("lamp-",StringComparison.Ordinal)?"책상 스탠드":action.StartsWith("cool-",StringComparison.Ordinal)?"작업실 냉방":action;
             return room.Name+" · "+device+" 요청을 보냈습니다.";
         }
+        async Task<string> EditDailyRoutine(Form owner,RoomBinding room,string id) {
+            if(!SpeakerReservations.AppliesTo(config,room.Speaker))
+                throw new ArgumentException("스마트홈 설정에서 예약 재생 스피커를 이 방의 구글 스피커로 고르세요.");
+            await WaitForPoll();
+            bool creating=id==null;
+            TimeSpan? original=creating?(TimeSpan?)null:await reservations.ReadEditTime(ha,config,room.Speaker,id,stop.Token);
+            using(var form=new Form {
+                Text=creating?"집 자동화 추가":"매일 실행 시간 변경",
+                ClientSize=new Size(460,creating?286:148),
+                FormBorderStyle=FormBorderStyle.FixedDialog,StartPosition=FormStartPosition.CenterParent,
+                MinimizeBox=false,MaximizeBox=false
+            }) {
+                var content=new FlowLayoutPanel {Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(12)};
+                var title=new TextBox {Width=420,MaxLength=80,AccessibleName="예약 제목"};
+                var message=new TextBox {Width=420,Height=70,Multiline=true,MaxLength=500,AccessibleName="스피커가 읽을 문장"};
+                var time=new DateTimePicker {Width=130,Format=DateTimePickerFormat.Custom,CustomFormat="HH:mm",ShowUpDown=true,
+                    Value=DateTime.Today.Add(original??TimeSpan.FromHours(9)),AccessibleName="실행 시간 (한국 시간)"};
+                if(creating)content.Controls.AddRange(new Control[]{new Label{Text="예약 제목",AutoSize=true},title,
+                    new Label{Text="스피커가 읽을 문장",AutoSize=true},message});
+                content.Controls.AddRange(new Control[]{new Label{Text="매일 실행할 시간 (한국 시간)",AutoSize=true},time});
+                var footer=new FlowLayoutPanel {Width=420,Height=44,FlowDirection=FlowDirection.RightToLeft};
+                var save=new Button {Text="저장",DialogResult=DialogResult.OK};
+                var cancel=new Button {Text="취소",DialogResult=DialogResult.Cancel};
+                footer.Controls.AddRange(new Control[]{save,cancel});
+                content.Controls.Add(footer);
+                form.Controls.Add(content);form.AcceptButton=save;form.CancelButton=cancel;
+                if(form.ShowDialog(owner)!=DialogResult.OK)return "예약 편집을 취소했습니다.";
+                await ha.Refresh(config,stop.Token);
+                var when=new TimeSpan(time.Value.Hour,time.Value.Minute,0);
+                return await reservations.SaveDaily(ha,config,room.Speaker,id,original,when,title.Text,message.Text,stop.Token);
+            }
+        }
         async Task<string> ExecuteYouTube(Form owner,RoomBinding room,string action,string id) {
+            if(action=="youtube-output") {
+                YouTubePlayerWindow.OpenSoundSettings();
+                return "Windows 소리 설정을 열었습니다. 출력에서 블루투스로 연결한 구글 스피커를 선택하고 음소거를 확인하세요.";
+            }
             if(action=="youtube-library") {
                 openYouTube(YouTubeSource.LibraryAddress);
                 return "유튜브 보관함을 열었습니다. 원하는 영상이나 재생목록의 주소를 복사해 주세요.";
@@ -290,7 +347,7 @@ namespace MinaDesk {
                     if(!disposed)changed();
                 };
                 window.Show();
-                return "유튜브 작은 창을 열었습니다.";
+                return "유튜브 작은 창을 열었습니다. 소리는 Windows에서 선택한 출력으로 재생됩니다.";
             }
             if(action=="youtube-audio") {
                 string address=source.MusicAddress(source.Id.StartsWith("legacy-",StringComparison.Ordinal),out type);

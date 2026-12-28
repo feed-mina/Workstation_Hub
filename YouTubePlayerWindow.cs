@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Net.Http;
@@ -37,11 +39,19 @@ namespace MinaDesk {
             return GetCurrentPackageFullName(ref length,null)==122?"Mini-Workstation-Hub.9P7W7FZV2141":"MinaDesk.WorkstationHub";
         }
 
+        internal static void OpenSoundSettings() {
+            try {
+                using(var settings=Process.Start(new ProcessStartInfo("ms-settings:sound"){UseShellExecute=true})) {}
+            } catch(Win32Exception ex) {
+                throw new InvalidOperationException("Windows에서 설정 → 시스템 → 소리를 열어 출력 장치와 음소거 상태를 확인해 주세요.",ex);
+            }
+        }
+
         internal YouTubePlayerWindow(YouTubeSource source,Func<Task<CoreWebView2Environment>> environment,Action<string> openBrowser,Action changed) {
             this.source=source;this.environment=environment;this.openBrowser=openBrowser;this.changed=changed;
             if(!source.TryVideo(out video,out playlist))throw new ArgumentException("이 주소는 작은 창에서 재생할 수 없습니다.");
             Text="유튜브 작은 창 · Workstation Hub";
-            ClientSize=new Size(500,345);MinimumSize=new Size(480,340);
+            ClientSize=new Size(500,380);MinimumSize=new Size(480,375);
             StartPosition=FormStartPosition.CenterScreen;
             TopMost=true;MinimizeBox=false;MaximizeBox=false;
             BackColor=Color.FromArgb(22,54,43);ForeColor=Color.White;
@@ -50,7 +60,12 @@ namespace MinaDesk {
                 try { openBrowser(source.Address);Close(); }
                 catch(Exception ex) { MessageBox.Show(this,ex.Message,"유튜브 열기"); }
             };
-            Controls.Add(view);Controls.Add(caption);Controls.Add(external);
+            var output=new Button {Text="Windows 소리 출력 설정",Dock=DockStyle.Bottom,Height=34,FlatStyle=FlatStyle.Flat,ForeColor=Color.White};
+            output.Click+=(s,e)=> {
+                try { OpenSoundSettings(); }
+                catch(InvalidOperationException ex) { MessageBox.Show(this,ex.Message,"소리 출력 설정"); }
+            };
+            Controls.Add(view);Controls.Add(caption);Controls.Add(output);Controls.Add(external);
             SetState("재생 준비 중",null);
             Shown+=async(s,e)=>await Initialize();
         }

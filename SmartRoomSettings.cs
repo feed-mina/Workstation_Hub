@@ -22,6 +22,9 @@ namespace MinaDesk {
         internal static readonly RoomDeviceField Script=new RoomDeviceField("방별 청소 동작","script","Home Assistant에서 먼저 시험한 방 청소 동작",r=>r.CleanScript,(r,v)=>r.CleanScript=v);
         internal static readonly RoomDeviceField Camera=new RoomDeviceField("CCTV","camera","3D 작업실 사진 보기와 영상 수집에 사용할 카메라",r=>r.Camera,(r,v)=>r.Camera=v);
         internal static readonly RoomDeviceField Lamp=new RoomDeviceField("책상 스탠드","light","스탠드 전원과 지원되는 밝기 조절",r=>r.Lamp,(r,v)=>r.Lamp=v);
+        // Not tied to a room: one speaker and one speech engine serve the reservation card on this PC.
+        internal static readonly RoomDeviceField ReservationSpeaker=new RoomDeviceField("예약 재생 스피커","media_player","예약 안내를 읽을 구글 스피커. 이 스피커를 연결한 방에 예약 재생 카드가 나옵니다.",null,null);
+        internal static readonly RoomDeviceField ReservationTts=new RoomDeviceField("음성 읽기 엔진","tts","새 예약의 문장을 읽을 Home Assistant 음성 읽기(TTS) 엔진",null,null);
         internal static readonly RoomDeviceField Climate=new RoomDeviceField("작업실 냉방","climate","냉방 모드 전원과 지원되는 온도 조절",r=>r.Climate,(r,v)=>r.Climate=v);
 
         internal bool AcceptsId(string id) {
@@ -56,6 +59,7 @@ namespace MinaDesk {
         readonly Form owner;
         readonly FlowLayoutPanel roomButtons=SmartSetupTheme.Row();
         readonly Dictionary<RoomDeviceField,Label> statuses=new Dictionary<RoomDeviceField,Label>();
+        readonly Dictionary<Label,Func<string>> shared=new Dictionary<Label,Func<string>>();
         readonly TextBox name;
         readonly Label inventoryStatus;
         readonly Button addRoom,removeRoom,vacuumHelp;
@@ -117,6 +121,12 @@ namespace MinaDesk {
             SmartSetupTheme.Add(media,theme.Text("유튜브 영상·재생목록 주소는 스마트홈의 구글 스피커 연결 카드에서 관리합니다."));
             SmartSetupTheme.Add(media,DeviceCard(RoomDeviceField.Camera));
             AddOptions(page,"구글 스피커 재생목록과 CCTV 설정",media);
+            var reservation=theme.Section("예약 재생");
+            SmartSetupTheme.Add(reservation,theme.Text("고른 스피커와 음성 읽기 엔진은 이 PC의 설정 파일에만 저장합니다."));
+            SmartSetupTheme.Add(reservation,SharedCard(RoomDeviceField.ReservationSpeaker,()=>draft.ReservationSpeaker,value=>draft.ReservationSpeaker=value));
+            SmartSetupTheme.Add(reservation,SharedCard(RoomDeviceField.ReservationTts,()=>draft.ReservationTts,value=>draft.ReservationTts=value));
+            // Shown open until a speaker is chosen, so the card's setup button lands on the choice.
+            AddOptions(page,"예약 재생 설정",reservation,String.IsNullOrEmpty(draft.ReservationSpeaker));
             SelectRoom(draft.Rooms.Find(room=>room.Id==roomId)??draft.Rooms[0]);
         }
 
@@ -162,9 +172,28 @@ namespace MinaDesk {
             return card;
         }
 
-        void AddOptions(TableLayoutPanel parent,string title,Control content) {
-            var button=theme.Button(title+" 열기");
-            content.Visible=false;
+        TableLayoutPanel SharedCard(RoomDeviceField field,Func<string> read,Action<string> write) {
+            var card=theme.Section(field.Title);
+            card.Margin=new Padding(0,0,8,8);
+            SmartSetupTheme.Add(card,theme.Text(field.Hint,false,205));
+            var status=theme.Text("",false,205);shared.Add(status,read);
+            SmartSetupTheme.Add(card,status);
+            var pick=theme.Button("선택");
+            pick.AccessibleName=field.Title+" 선택";
+            pick.Click+=(s,e)=> {
+                using(var picker=new RoomDevicePicker(theme,owner,"예약 재생",field,inventory,inventoryReady,read()??"")) {
+                    if(picker.ShowDialog(owner)!=DialogResult.OK)return;
+                    write(picker.Value);
+                    UpdateDevices();
+                }
+            };
+            SmartSetupTheme.Add(card,pick);
+            return card;
+        }
+
+        void AddOptions(TableLayoutPanel parent,string title,Control content,bool open=false) {
+            var button=theme.Button(title+(open?" 접기":" 열기"));
+            content.Visible=open;
             button.Click+=(s,e)=> {
                 content.Visible=!content.Visible;
                 button.Text=title+(content.Visible?" 접기":" 열기");
@@ -184,14 +213,16 @@ namespace MinaDesk {
         }
 
         void UpdateDevices() {
-            foreach(var pair in statuses) {
-                string id=pair.Key.Read(selected);
-                var device=inventory.FirstOrDefault(item=>item.Id==id);
-                pair.Value.Text=String.IsNullOrEmpty(id)?"연결 전":device!=null?
-                    device.Name+(device.Available?" · 선택됨":" · 연결 불가"):
-                    id+(inventoryReady?" · 목록에서 찾을 수 없음":" · 저장된 기기");
-                pair.Value.ForeColor=device!=null&&device.Available?theme.Accent:theme.Muted;
-            }
+            foreach(var pair in statuses)ShowDevice(pair.Value,pair.Key.Read(selected));
+            foreach(var pair in shared)ShowDevice(pair.Key,pair.Value());
+        }
+
+        void ShowDevice(Label label,string id) {
+            var device=inventory.FirstOrDefault(item=>item.Id==id);
+            label.Text=String.IsNullOrEmpty(id)?"연결 전":device!=null?
+                device.Name+(device.Available?" · 선택됨":" · 연결 불가"):
+                id+(inventoryReady?" · 목록에서 찾을 수 없음":" · 저장된 기기");
+            label.ForeColor=device!=null&&device.Available?theme.Accent:theme.Muted;
         }
 
         void ShowVacuumHelp() {
