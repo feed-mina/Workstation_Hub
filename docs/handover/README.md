@@ -242,7 +242,7 @@ flowchart LR
 |---|---|---|---|
 | `pc_lock` | PC 잠금 | `MacroCommands.Execute` → `WindowsCommands.Lock` (`LockWorkStation`) | "PC 잠금 · 요청됨" · 실제 잠금 |
 | `work_end` | 퇴근 · 잠금 | `Hub.mode="퇴근"` 후 `Execute("pc_lock")` | 기록 두 줄(매크로, PC 명령) |
-| `work_start` | 업무 시작 | `Hub.mode="업무"`, `ProjectSkills.StartApps()` | work-cycle 사이트를 기본 브라우저로, 선택한 AI 앱을 현재 프로젝트로 열기 요청(7.3절) |
+| `work_start` | 업무 시작 | `Hub.mode="업무"`, `ProjectSkills.StartApps()` | 바로가기 설정에 저장한 업무 시작 사이트를 기본 브라우저로(처음에는 비어 있음), 선택한 AI 앱을 현재 프로젝트로 열기 요청(7.3절) |
 | `volume_mute` | 볼륨 음소거 | `SpeakerVolume.Toggle` (Core Audio `IAudioEndpointVolume`) | "볼륨 음소거 · 켜짐/꺼짐", `muted` 갱신 |
 | `media` | 재생 / 정지 | 재생 계정이 연결돼 있지 않으면 계정 연결 대화상자, 연결돼 있으면 `BrowserAccounts.Media()` (5.3절) | 연결 프로필의 재생 창 하나에만 `WM_APPCOMMAND` 재생/정지 전송 |
 | `record` | 녹화 시작/정지 | `ObsRecorder.ReadOrToggle(settings,true)` | "OBS 녹화 · 녹화 중/정지됨", 실패 시 `recording=null` |
@@ -525,7 +525,7 @@ flowchart TD
 
 ### 7.3 업무 시작 버튼이 여는 것
 
-`ProjectSkills.StartApps()`: ① `https://work-cycle.evolvix.workers.dev/`를 기본 브라우저로 열기 요청 → ② 프로젝트가 없으면 안내만 → ③ 클라우드·대화 프로젝트면 요청 준비 대화상자 → ④ 로컬 프로젝트면 `StartApps` 선택(gpt/claude/both)에 따라 `codex://threads/new?path=폴더` 또는 `claude://code/new?folder=폴더`를 요청문 없이 엽니다.
+`ProjectSkills.StartApps()`: ① 바로가기 설정의 **업무 시작 사이트**를 기본 브라우저로 열기 요청(저장한 주소가 없으면 설정 안내) → ② 프로젝트가 없으면 안내만 → ③ 클라우드·대화 프로젝트면 요청 준비 대화상자 → ④ 로컬 프로젝트면 `StartApps` 선택(gpt/claude/both)에 따라 `codex://threads/new?path=폴더` 또는 `claude://code/new?folder=폴더`를 요청문 없이 엽니다.
 
 | API·저장 연결 | 실제 내용 |
 |---|---|
@@ -1009,7 +1009,7 @@ erDiagram
 | 화면 문구 | `ui/desk.html`, 각 `ui/*.js`의 문자열, 네이티브 결과 문구는 해당 `.cs`의 반환 문자열 | `tests/*.cjs`와 `tests/*.cs`가 문구를 비교하는 곳 |
 | 새 창 메시지 | `Hub.Receive` 분기 + 보내는 화면 스크립트 | 3.2절 표 |
 | 저장 형식 | 각 설정 클래스의 `Version`과 `Load`/`Validate` | 이전 파일 호환(복구 로직이 거부하면 읽기 전용 전환됨) |
-| 외부 주소 | `DeveloperPreferenceStore.BuiltInLinks`, `BrowserAccounts.Address`, `ProjectSkills.StartApps`의 work-cycle 주소, `DeveloperWeather.Forecast` | 주소 검증 함수(`CheckWeb`, `AccountBrowser.Open`의 호스트 허용 목록) |
+| 외부 주소 | `DeveloperPreferenceStore.BuiltInLinks`, `BrowserAccounts.Address`, `DeveloperCalendar.WorkCycleOrigin`, `DeveloperWeather.Forecast` | 주소 검증 함수(`CheckWeb`, `AccountBrowser.Open`의 호스트 허용 목록) |
 
 ## 15. 문제 진단
 

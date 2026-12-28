@@ -26,12 +26,12 @@ namespace MinaDesk {
     }
 
     internal sealed class DeveloperWeather : IDisposable {
-        const string DefaultCity="시흥 배곧";
+        const string DefaultCity="서울";
         const string Forecast="https://api.open-meteo.com/v1/forecast?";
         const string Fields="&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Asia%2FSeoul&forecast_days=7";
         static readonly Dictionary<string,string> Cities=new Dictionary<string,string> {
-            {DefaultCity,"latitude=37.37&longitude=126.73"},{"수원","latitude=37.2636&longitude=127.0286"},
-            {"서울","latitude=37.5665&longitude=126.9780"},{"인천","latitude=37.4563&longitude=126.7052"},
+            {DefaultCity,"latitude=37.5665&longitude=126.9780"},{"수원","latitude=37.2636&longitude=127.0286"},
+            {"시흥 배곧","latitude=37.37&longitude=126.73"},{"인천","latitude=37.4563&longitude=126.7052"},
             {"대전","latitude=36.3504&longitude=127.3845"},{"대구","latitude=35.8714&longitude=128.6014"},
             {"광주","latitude=35.1595&longitude=126.8526"},{"부산","latitude=35.1796&longitude=129.0756"},
             {"제주","latitude=33.4996&longitude=126.5312"}
@@ -57,7 +57,7 @@ namespace MinaDesk {
                 return Cities.ContainsKey(city)?city:null;
             }
         }
-        static string Label(string city) {return city==DefaultCity||city=="수원"?"경기 · "+city:city;}
+        static string Label(string city) {return city=="시흥 배곧"||city=="수원"?"경기 · "+city:city;}
         WidgetWeatherForecast Cached(string city) {
             WidgetWeatherForecast value;
             return city!=null && cache.TryGetValue(city,out value) && value!=null && value.days!=null &&

@@ -65,7 +65,7 @@ namespace MinaDesk {
         internal object Snapshot() {
             bool supported=HasProvider;
             return new {kind="calendar-state",month,supported,connected=supported && token!=null,busy,
-                status=supported?status:"업무 시작 사이트에서 일정 조회를 지원하지 않습니다.",
+                status=supported?status:prefs.WebAddress("web-work-cycle")==null?null:"업무 시작 사이트에서 일정 조회를 지원하지 않습니다.",
                 payload=supported?payload:null};
         }
         internal async Task SiteChanged() {

@@ -37,7 +37,7 @@
    card('tool-lock','PC 잠금','shield','confirm'),card('tool-focus','집중 모드','star'),card('tool-find','파일 검색','search','search'),card('tool-accounts','계정 연결','person')
   ],
   '웹앱':[
-   card('web-work-cycle','Work-cycle','grid'),card('web-nblog','NBlog','file'),card('web-kmovement','KMovement','cloud'),card('web-portfolio','포트폴리오','monitor'),
+   card('web-work-cycle','업무 사이트','grid'),card('web-nblog','NBlog','file'),card('web-kmovement','KMovement','cloud'),card('web-portfolio','포트폴리오','monitor'),
    card('web-github','GitHub','branch'),card('web-drive','Google Drive','folder'),card('web-calendar','Google Calendar','clock'),card('web-ha','Home Assistant','monitor'),
    card('web-chatgpt','ChatGPT','chat'),card('web-claude','Claude','chat'),card('web-youtube','YouTube','play'),card('web-naver','네이버 블로그','file')
   ],

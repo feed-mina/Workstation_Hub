@@ -7,7 +7,7 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const send=(type,detail={})=>channel.postMessage({type,...detail});
 function loadScript(path){return new Promise((resolve,reject)=>{const tag=document.createElement('script');tag.src=path;tag.onload=resolve;tag.onerror=reject;document.head.append(tag);});}
 const definitions=[
- ['work_start','업무 시작','work-cycle · AI','rocket'],['work_end','퇴근 · 잠금','PC 잠금','moon'],['volume_mute','볼륨 음소거','PC 소리','volume-x'],['vscode','VS Code','프로젝트','code-2'],
+ ['work_start','업무 시작','내 사이트 · AI','rocket'],['work_end','퇴근 · 잠금','PC 잠금','moon'],['volume_mute','볼륨 음소거','PC 소리','volume-x'],['vscode','VS Code','프로젝트','code-2'],
  ['terminal','터미널','Git Bash','terminal-square'],['record','녹화 시작','OBS','video'],['media','재생 / 정지','미디어','play'],['screenshot','스크린샷','화면','camera'],
  ['focus','집중 표시','허브 표시만','bell-off'],['skills','스킬','프로젝트별 등록','code-2'],['pc_lock','PC 잠금','Windows','lock'],
  ['youtube_upload','유튜브 업로드','업로드 계정 연결','upload'],['naver_blog_upload','네이버 블로그 업로드','글쓰기 계정 연결','notebook-pen'],
