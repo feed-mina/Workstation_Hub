@@ -178,7 +178,8 @@ namespace MinaDesk {
         }
         internal string StartApps(string workSite) {
             var results=new List<string>();
-            try{using(var opened=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(workSite){UseShellExecute=true})){}results.Add("업무 사이트 열기 요청됨");}catch(Exception){results.Add("업무 사이트 열기 실패 · 기본 브라우저 확인");}
+            if(workSite==null)results.Add("업무 사이트 미설정 · 개발자 컨트롤의 바로가기 설정에서 주소를 저장하세요");
+            else try{using(var opened=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(workSite){UseShellExecute=true})){}results.Add("업무 사이트 열기 요청됨");}catch(Exception){results.Add("업무 사이트 열기 실패 · 기본 브라우저 확인");}
             var project=store.Current;if(project==null)return String.Join(" · ",results)+" · ＋에서 프로젝트를 등록하세요.";
             if(project.Location=="cloud" || project.TaskKind=="conversation") {ProjectExecution.Show(Form.ActiveForm,project,null,store.Value.StartApps);return String.Join(" · ",results)+" · AI 요청 준비 화면 열림";}
             if(!Directory.Exists(project.Folder))return "로컬 폴더를 먼저 연결하세요.";

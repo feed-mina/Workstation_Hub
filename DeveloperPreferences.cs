@@ -50,7 +50,6 @@ namespace MinaDesk {
             {"folder-work","작업 폴더"},{"folder-me","ME 문서"},{"folder-skills","스킬 폴더"},{"folder-build","빌드 결과"}
         };
         static readonly Dictionary<string,string> BuiltInLinks=new Dictionary<string,string> {
-            {"web-work-cycle","https://work-cycle.evolvix.workers.dev/"},
             {"web-github","https://github.com/"},{"web-drive","https://drive.google.com/"},
             {"web-calendar","https://calendar.google.com/"},{"web-chatgpt","https://chatgpt.com/"},
             {"web-claude","https://claude.ai/"},{"web-youtube","https://www.youtube.com/"},{"web-naver","https://blog.naver.com/"},

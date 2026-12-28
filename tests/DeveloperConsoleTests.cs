@@ -65,6 +65,10 @@ static class DeveloperConsoleTests {
         Check(CodexLocal.ModelId("GPT-6.2 Sol")=="gpt-6.2-sol" && CodexLocal.EffortId("High")=="high" &&
             CodexLocal.EffortId("앱 기본값")==null,"Codex run uses protocol model and effort values");
         Reject(()=>DeveloperPreferenceStore.ThreadId("codex://threads/abcdef01?prompt=x"),"pinned chat cannot add launch parameters");
+        var fresh=new DeveloperPreferenceStore(Path.Combine(folder,"fresh"));Directory.CreateDirectory(Path.Combine(folder,"fresh"));
+        Check(fresh.WebAddress("web-work-cycle")==null,"a new install has no preset work site");
+        fresh.Change(v=>v.Links["web-work-cycle"]="https://example.com/work");
+        Check(new DeveloperPreferenceStore(Path.Combine(folder,"fresh")).WebAddress("web-work-cycle")=="https://example.com/work","the chosen work site survives restart");
         Reject(()=>DeveloperPreferenceStore.CheckWeb("web-nblog","file:///example"),"a browser shortcut cannot launch files");
         Reject(()=>DeveloperPreferenceStore.CheckWeb("web-nblog","https://user:pass@example.com/"),"a shortcut cannot retain credentials");
 

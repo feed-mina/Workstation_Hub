@@ -646,7 +646,9 @@ namespace MinaDesk {
                 case "weather-auto":await weather.Refresh(true);return;
                 case "city":await weather.Choose(input);return;
                 case "calendar-month":await calendar.Load(input);return;
-                case "calendar-work-site":Open(calendar.HasProvider?DeveloperCalendar.WorkCycleOrigin+"/schedule":WorkSite);return;
+                case "calendar-work-site":
+                    if(WorkSite==null)throw new InvalidOperationException("개발자 컨트롤의 바로가기 설정에서 업무 시작 사이트 주소를 저장하세요.");
+                    Open(calendar.HasProvider?DeveloperCalendar.WorkCycleOrigin+"/schedule":WorkSite);return;
                 case "calendar-code-page":
                     if(calendar.HasProvider)Open(DeveloperCalendar.ConnectPage);
                     return;
